@@ -895,7 +895,9 @@ function checkoutFillPrice() {
   if (priceEl) priceEl.textContent = price && payRegion() !== "rub" ? price : "стоимость подписки";
   const coNote = document.getElementById("co-price-notice");
   if (coNote) {
-    const nt = priceNoticeText(publicData && publicData.price_notice);
+    // Прежняя цена (01.12.2026): вместо плашки подорожания - «Для тебя сохраняется 11 €».
+    const nt = keptPriceOv ? "Для тебя сохраняется " + scPrice(keptPriceOv)
+                           : priceNoticeText(publicData && publicData.price_notice);
     coNote.textContent = nt;
     coNote.hidden = !nt;
   }
@@ -1261,13 +1263,14 @@ async function goCheckoutSubmit() {
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_CHECKOUT_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay" }),
+    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount() }),
   });
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.invoiceUrl) {
     markPayTry("wfp", "left", { order: data.orderReference || "", email });
     track("pay_redirect", "wfp"); window.location.href = data.invoiceUrl; return;
   }
+  if (onPriceChanged(data)) { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "Оплатить"; } return; }
   track("pay_error", r.state === "unreachable" ? "net" : String(data.error || r.status || "x"));
   // Ошибка почты - не неудача способа оплаты: её исправляют в поле, кнопки не меняем.
   const emailIssue = data.error === "invalid_email_domain" || (r.status === 400 && data.error !== "payment_init_failed") || data.error === "invalid_email";
@@ -1423,7 +1426,7 @@ async function goTribute(btn) {
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_TRIBUTE_ORDER_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan }),
+    body: JSON.stringify({ email, plan: state.plan, shown_amount: shownAmount() }),
   }, { timeoutMs: TRIBUTE_ORDER_TIMEOUT_MS });
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
@@ -1434,6 +1437,7 @@ async function goTribute(btn) {
     return;
   }
   if (btn) { btn.disabled = false; btn.textContent = label; }
+  if (onPriceChanged(data)) { if (btn) btn.textContent = btn.dataset.label || label; return; }
   if (data.error === "invalid_email") { showEmailError(CO_EMAIL_PAY_HINT); return; }
   if (r.status !== 429) { markPayTry("tribute", "pay_error", { email }); applyCountryPay(); }
   showFormError(r.state === "unreachable" ? coNetMsg(r)
@@ -1515,9 +1519,15 @@ async function onLavaPay(ui) {
   // живой прямой маршрут мёртвым (routeFailed). 30 с покрывают Lava (сервер ждёт её 20 с) и базу (5 с).
   const r = await sbFetch(CREATE_LAVA_INVOICE_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: state.email, plan, currency }),
+    body: JSON.stringify({ email: state.email, plan, currency, shown_amount: currency === "EUR" ? shownAmount() : undefined }),
   }, { timeoutMs: LAVA_INVOICE_TIMEOUT_MS });
   const data = r.data || {};
+  // Цена для неё другая (прежняя или обновилась): обратно на кассу с новой суммой, счёт не создан.
+  if (data.error === "price_changed") {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    if (hint) hint.hidden = true;
+    showCheckout(); onPriceChanged(data); return;
+  }
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
     stashLavaReturn(data.order_reference, state.email, "lava");
     markPayTry("lava", "left", { order: data.order_reference, email: state.email });
@@ -2345,6 +2355,20 @@ async function fillCheckoutSession() {
   const email = await fillSessionBlock("checkout-session", "checkout-session-email");
   const g = document.getElementById("checkout-guest-login"); if (g) g.hidden = !!email;
   lockCheckoutEmail(email);
+  if (email) loadKeptPrice();   // вошедшая на кассе: узнать, сохраняется ли её прежняя цена
+}
+// Прежняя цена вошедшей (01.12.2026): тот же web-subscription, что экран подписки. Нет ответа - обычная цена,
+// а сервер всё равно сверит сумму при оплате (price_changed).
+async function loadKeptPrice() {
+  try {
+    const token = await getToken();
+    if (!token) return;
+    const r = await sbFetch(WEB_SUB_URL, { method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token } }, { retry: true });
+    const sub = r.state === "ok" && r.data && r.data.ok ? r.data.subscription : null;
+    setKeptPrice(sub && sub.kept_price);
+    if (els.viewCheckout && !els.viewCheckout.hidden) checkoutFillPrice();
+  } catch (e) {}
 }
 // Почта залогиненной подставляется и ЗАКРЫВАЕТСЯ от правки: другой адрес в форме =
 // новый person (create-checkout резолвит person по строке из формы), деньги взяты,
@@ -2369,6 +2393,7 @@ function lockCheckoutEmail(email) {
 // "start" -> стартовый экран. Тот же signOut, что и в меню дома.
 async function sessionExit(target) {
   try { if (sb) await sb.auth.signOut(); } catch (e) {}
+  setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
   lockCheckoutEmail(null);
   if (target === "login") showLogin(); else showStart();
@@ -2986,6 +3011,7 @@ function rowsHtml(rows) {
 }
 
 function renderSubscription(sub) {
+  setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
   const untilWords = fmtDayMonth(sub.valid_until); // в текст, словами
   const untilFull = fmtDayMonthYear(sub.valid_until);
@@ -3639,7 +3665,35 @@ function priceRoll() {
 }
 function priceLive() {
   priceRoll();
+  if (keptPriceOv) return scPrice(keptPriceOv);
   return scPrice(publicData && publicData.price);
+}
+
+// ЕЁ ПРЕЖНЯЯ ЦЕНА (01.12.2026, сервер _shared/kept-price.ts). Ставится, когда сервер сказал, что для неё
+// сохраняется прежняя сумма: из web-subscription (kept_price) или из ответа кассы price_changed. Тогда все
+// места с ценой (priceLive) и плашка кассы показывают её сумму, а не текущую. Сумму к оплате всё равно
+// назначает сервер: клиент шлёт shown_amount, и при расхождении заказ не создаётся.
+var keptPriceOv = null;   // var, не let: priceLive может позвать её раньше этой строки
+function setKeptPrice(p) {
+  keptPriceOv = p && p.amount != null && Number(p.amount) > 0 ? { amount: Number(p.amount), currency: p.currency || "EUR" } : null;
+}
+// Сумма, которую женщина видит на кассе прямо сейчас (для сверки на сервере). Нет цены - не шлём.
+function shownAmount() {
+  priceRoll();
+  const p = keptPriceOv || (publicData && publicData.price);
+  return p && p.amount != null ? Number(p.amount) : undefined;
+}
+// Касса ответила price_changed: перерисовать цену и попросить нажать ещё раз. true = обработано.
+function onPriceChanged(data) {
+  if (!data || data.error !== "price_changed" || !data.price) return false;
+  if (data.kept) setKeptPrice(data.price);
+  else { setKeptPrice(null); if (publicData) publicData.price = data.price; }
+  checkoutFillPrice();
+  showFormError(data.kept
+    ? "Для тебя сохраняется " + scPrice(data.price) + ". Нажми «Оплатить» ещё раз."
+    : "Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
+  track("pay_error", data.kept ? "price_kept" : "price_changed");
+  return true;
 }
 let priceRollTimer = 0;
 function priceRollSchedule() {
