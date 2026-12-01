@@ -384,6 +384,12 @@ function funnelInternal() {
 function funnelTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
 function track(ev, d, once) {
   if (!FUNNEL_URL) return;
+  // Уход с кассы для замера (01.12.2026). «Назад» в состоянии «Оплата не прошла» оставляет на кассе.
+  if (typeof coMeasureEnd === "function") {
+    if (ev === "pay_redirect") coMeasureEnd("pay");
+    else if (ev === "co_login") coMeasureEnd("login");
+    else if (ev === "co_back" && d !== "fail") coMeasureEnd("back");
+  }
   const key = ev + "|" + (d || "");
   if (once) { if (trackOnce.has(key)) return; trackOnce.add(key); }
   try {
@@ -2413,7 +2419,47 @@ function showCheckout() {
   // гасится здесь же. Внутренние возвраты на кассу (назад с выбора валюты и т.п.) идут с пустой d.
   track("checkout", checkoutFrom, true);
   checkoutFrom = "";
+  coMeasureStart();
 }
+
+// ЗАМЕР ПЕРВОГО ЭКРАНА КАССЫ (01.12.2026): почему почту вводят 174 из 771 открывших кассу.
+// За один показ кассы: co_t 5/15/30/60 (касса на экране и вкладка видна столько секунд), co_focus (нажала
+// в поле почты), co_scroll 50/100 (прокрутила, если экран длиннее окна), co_leave «<секунд>:<как>»
+// (hide = свернула или закрыла, back, login, pay = ушла на платёжку). Браузер (Инстаграм или обычный)
+// счётчик пишет сам. co_t не зависит от того, успеет ли браузер отправить co_leave при закрытии:
+// во встроенном браузере Инстаграма закрытие окна часто не даёт отправить ничего.
+// Только track(), платёжный путь и суммы не трогаются.
+const coM = { on: false, t0: 0, timers: [], sent: new Set() };
+function coMeasureStart() {
+  if (coM.on) return;
+  coM.on = true; coM.t0 = Date.now(); coM.sent = new Set();
+  coM.timers.forEach(clearTimeout);
+  coM.timers = [5, 15, 30, 60].map((s) => setTimeout(() => {
+    if (coM.on && !document.hidden && els.viewCheckout && !els.viewCheckout.hidden) coMeasureOnce("co_t", String(s));
+  }, s * 1000));
+}
+function coMeasureOnce(ev, d) {
+  const k = ev + "|" + d;
+  if (coM.sent.has(k)) return;
+  coM.sent.add(k); track(ev, d);
+}
+function coMeasureEnd(how) {
+  if (!coM.on) return;
+  coM.on = false;
+  coM.timers.forEach(clearTimeout); coM.timers = [];
+  track("co_leave", Math.min(600, Math.round((Date.now() - coM.t0) / 1000)) + ":" + how);
+}
+document.getElementById("email")?.addEventListener("focus", () => { if (coM.on) coMeasureOnce("co_focus", ""); });
+window.addEventListener("scroll", () => {
+  if (!coM.on) return;
+  const h = document.documentElement.scrollHeight, v = window.innerHeight;
+  if (h <= v + 40) return;   // экран целиком влез: прокручивать нечего
+  const p = window.scrollY / (h - v);   // доля пути прокрутки: 0 = верх, 1 = низ экрана
+  if (p >= 0.5) coMeasureOnce("co_scroll", "50");
+  if (p >= 0.95) coMeasureOnce("co_scroll", "100");
+}, { passive: true });
+document.addEventListener("visibilitychange", () => { if (document.hidden) coMeasureEnd("hide"); });
+window.addEventListener("pagehide", () => coMeasureEnd("hide"));
 // Сторож каркаса дома. Условие проверяется В МОМЕНТ срабатывания, а не по флагам:
 // так его нельзя забыть снять из нового экрана. Ушли с каркаса - сторож промолчит.
 const HOME_WAIT_LIMIT_MS = 12000;
