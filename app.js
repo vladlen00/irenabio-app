@@ -896,8 +896,9 @@ function checkoutFillPrice() {
   const coNote = document.getElementById("co-price-notice");
   if (coNote) {
     // Прежняя цена (01.12.2026): вместо плашки подорожания - «Для тебя сохраняется 11 €».
-    const nt = keptPriceOv ? "Для тебя сохраняется " + scPrice(keptPriceOv)
+    const nt = keptPriceOv ? "✓ Для тебя сохраняется прежняя цена: " + scPrice(keptPriceOv)
                            : priceNoticeText(publicData && publicData.price_notice);
+    coNote.classList.toggle("is-kept", !!keptPriceOv);   // спокойная зелёная, не красная (01.12.2026)
     coNote.textContent = nt;
     coNote.hidden = !nt;
   }
@@ -3689,9 +3690,8 @@ function onPriceChanged(data) {
   if (data.kept) setKeptPrice(data.price);
   else { setKeptPrice(null); if (publicData) publicData.price = data.price; }
   checkoutFillPrice();
-  showFormError(data.kept
-    ? "Для тебя сохраняется " + scPrice(data.price) + ". Нажми «Оплатить» ещё раз."
-    : "Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
+  // Прежняя цена: красной ошибки нет, хватает зелёной плашки и кнопки «Оплатить 11 €».
+  if (!data.kept) showFormError("Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
   track("pay_error", data.kept ? "price_kept" : "price_changed");
   return true;
 }

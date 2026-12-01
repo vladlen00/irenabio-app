@@ -1206,6 +1206,8 @@ body.has-mini { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 .price-notice { margin: 14px 0 -4px; text-align: center; font-size: 13px; line-height: 1.45; font-weight: 600; color: var(--accent-deep); }
 .price-notice[hidden] { display: none; }
 .price-notice-co { margin: 10px 2px 0; }
+/* Прежняя цена (01.12.2026): спокойно, светло-зелёным и чуть крупнее, без красного. */
+#view-checkout .price-notice-co.is-kept { color: #9fe0b0; font-size: 14.5px; font-weight: 600; }
 
 /* ЗАКРЕПЛЁННАЯ ПОЛОСКА. Высоту компенсирует padding-bottom у body, иначе она
    накрывает последнюю карточку, до которой женщина доскроллила. */
