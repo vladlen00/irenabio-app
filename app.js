@@ -1341,7 +1341,7 @@ function applyCountryPay() {
   const note = document.querySelector(".pay-by-note");
   if (note) {
     note.textContent = region === "by" ? "Карты Беларуси: оплата в евро"
-      : (rubSbpFailHint() ? RUB_SBP_FAIL_HINT : "Любые российские карты и СБП");
+      : (rubSbpFailHint() ? RUB_SBP_FAIL_HINT : "Карты в рублях и СБП");
     note.hidden = !rubFirst;
   }
   const rubBtn = document.getElementById("btn-pay-rub");
