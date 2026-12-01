@@ -3153,6 +3153,7 @@ function wireCancelFlow(sub) {
 // СОБСТВЕННОМ домене с токеном во фрагменте #. Плитку видит только залогиненный с подпиской
 // (дом показывается лишь после verify-access-web), поэтому mint обычно успешен.
 const MINT_APP_TOKEN_URL = SUPABASE_URL + "/functions/v1/mint-app-token";
+const MEMBER_EVENT_URL = SUPABASE_URL + "/functions/v1/member-event";   // звук дня подписчицы (01.12.2026)
 // ?v= - кэш-бост для веб-открытия, бампать при обновлении самого мини-аппа.
 // path - открыть на СВОЁМ origin через sw.js (адресная строка чистая, окно
 // "с экрана Домой" на iOS не рвётся). У кого path нет - уходит по url, как раньше.
@@ -4256,6 +4257,42 @@ function freeDayProgress(audio, started, ended) {
   if (!(dur > 0) || !isFinite(dur)) return;
   const p = audio.currentTime / dur;
   [25, 50, 75].forEach((q) => { if (p >= q / 100) track("day_q", tag + ":" + q, true); });
+}
+
+// Звук дня у ПОДПИСЧИЦЫ (01.12.2026): включила (0), 25/50/75, дослушала (100) -> member-event -> member_events.
+// Та же логика четвертей, что у гостьи выше, но в нашу базу (ir-funnel людей не знает). Гостья сюда не попадает:
+// у неё freeDayGuestId, а без сессии входа getToken() пуст и ничего не шлётся. Каждая отметка раз за загрузку
+// страницы на день. Ошибка отправки молча глотается: слушать это не мешает никогда.
+const memberQSent = new Set();
+function memberDayProgress(audio, started, ended) {
+  try {
+    const cur = player.current();
+    if (!cur || !cur.dayId || freeDayGuestId) return;
+    const qs = [];
+    if (started) qs.push(0);
+    else if (ended) qs.push(100);
+    else {
+      const dur = audio.duration;
+      if (!(dur > 0) || !isFinite(dur)) return;
+      const p = audio.currentTime / dur;
+      [25, 50, 75].forEach((q) => { if (p >= q / 100) qs.push(q); });
+    }
+    qs.filter((q) => !memberQSent.has(cur.dayId + ":" + q)).forEach((q) => {
+      memberQSent.add(cur.dayId + ":" + q);
+      sendMemberAudio(cur.dayId, q);
+    });
+  } catch (e) {}
+}
+async function sendMemberAudio(dayId, q) {
+  try {
+    const token = await getToken();
+    if (!token) return;
+    await fetch(routeUrl(MEMBER_EVENT_URL), {
+      method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ ev: "audio_q", ref: dayId, val: q }),
+    });
+  } catch (e) {}
 }
 
 // ===== ПРЯМАЯ ССЫЛКА В БЕСПЛАТНЫЙ ДЕНЬ (25.11.2026) =====
@@ -5521,6 +5558,9 @@ const player = (function () {
     audio.addEventListener("play", () => freeDayProgress(audio, true));
     audio.addEventListener("timeupdate", () => freeDayProgress(audio));
     audio.addEventListener("ended", () => freeDayProgress(audio, false, true));
+    audio.addEventListener("play", () => memberDayProgress(audio, true));
+    audio.addEventListener("timeupdate", () => memberDayProgress(audio));
+    audio.addEventListener("ended", () => memberDayProgress(audio, false, true));
     // признаки жизни хранилища: любой из них снимает сторож
     ["progress", "loadedmetadata", "canplay", "playing", "timeupdate"].forEach((ev) => audio.addEventListener(ev, markAlive));
     // MEDIA_ERR_ABORTED (code 1) прилетает от НАШЕЙ же подмены src в swapCurrentUrl.
