@@ -10,6 +10,7 @@
        ОДНОРАЗОВАЯ ЗАТИРКА: у тех, кто раньше переключался тумблером, в localStorage лежит
        irena_theme='light'. Тумблера больше нет, светлых токенов тоже - ключ снимаем, иначе
        он вечно висит мусором и путает при отладке. -->
+  <script>/* Ссылка из письма «пароль» (#reset=<токен>, 02.12.2026): снимаем токен из адреса раньше счётчиков и истории. */(function(){try{var m=/^#reset=([A-Za-z0-9_-]{43})$/.exec(location.hash);if(m){window.__irenaResetToken=m[1];history.replaceState(null,'',location.pathname+location.search);}}catch(e){}})();</script>
   <script>(function(){try{document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('irena_theme')==='light')localStorage.removeItem('irena_theme');}catch(e){}})();</script>
   <title>Женский Биохакинг с Иреной Пол</title>
   <!-- ИКОНКИ. Все PNG намеренно БЕЗ прозрачности: iOS скругляет углы сама, а
@@ -213,38 +214,49 @@
     <!-- ЭКРАН: ВОССТАНОВЛЕНИЕ ПАРОЛЯ по номеру заказа (без писем). Единая форма: email + заказ + новый пароль. -->
     <section id="view-reset" hidden>
       <div class="login-card">
-        <h1>Пароль по номеру заказа</h1>
-        <p class="lead" id="reset-lead">Введите почту и номер заказа и придумайте пароль.</p>
-        <!-- Настоящая <form> (18.10.2026), как вход: иначе браузер не сохранит новый пароль. -->
+        <h1>Нет пароля или забыли его?</h1>
+        <p class="lead" id="reset-lead">Введите почту, на которую оформляли подписку. Пришлём ссылку, по ней вы зададите пароль.</p>
         <form id="reset-form" action="#" method="post" novalidate>
         <label class="field" for="reset-email">
           <span class="field-label">Почта</span>
           <input id="reset-email" name="username" type="email" inputmode="email" autocomplete="username"
                  placeholder="ваша@почта.com" autocapitalize="off" spellcheck="false">
         </label>
-        <label class="field" for="reset-order">
-          <span class="field-label">Номер заказа</span>
-          <input id="reset-order" type="text" autocomplete="off"
-                 placeholder="номер, сохранённый при оплате" autocapitalize="off" spellcheck="false">
-        </label>
-        <p class="reassure reset-hint" id="reset-hint"></p>
-        <label class="field" for="reset-password">
+        <p class="field-error" id="reset-error" hidden></p>
+        <button class="btn btn-primary" id="btn-reset" type="submit">Прислать ссылку</button>
+        </form>
+        <div id="reset-sent" hidden>
+          <p class="lead">Если эта почта есть у нас, мы отправили на неё ссылку.</p>
+          <p class="reassure">Ссылка работает 60 минут и один раз. Письма нет несколько минут - загляните в «Спам» и «Промоакции».</p>
+        </div>
+        <p class="alt-pay"><a href="#" id="reset-to-claim" role="button">Оплатили, пароль ещё не задавали, а письмо не пришло? По номеру заказа</a></p>
+        <button class="btn btn-ghost" id="reset-back" type="button">Назад ко входу</button>
+      </div>
+    </section>
+
+    <!-- ЭКРАН: НОВЫЙ ПАРОЛЬ ПО ССЫЛКЕ ИЗ ПИСЬМА (#reset=<токен>, 02.12.2026). -->
+    <section id="view-newpw" hidden>
+      <div class="login-card">
+        <h1>Новый пароль</h1>
+        <p class="lead">Придумайте пароль, минимум 8 символов.</p>
+        <form id="newpw-form" action="#" method="post" novalidate>
+        <label class="field" for="newpw-password">
           <span class="field-label">Новый пароль</span>
           <div class="pw-field">
-            <input id="reset-password" name="new-password" type="password" autocomplete="new-password"
+            <input id="newpw-password" name="new-password" type="password" autocomplete="new-password"
                    placeholder="Минимум 8 символов" minlength="8" autocapitalize="off" spellcheck="false">
-            <button type="button" id="reset-eye" class="pw-eye" aria-label="Показать пароль">показать</button>
+            <button type="button" id="newpw-eye" class="pw-eye" aria-label="Показать пароль">показать</button>
           </div>
         </label>
-        <label class="field" for="reset-password2">
+        <label class="field" for="newpw-password2">
           <span class="field-label">Повторите пароль</span>
-          <input id="reset-password2" name="new-password-repeat" type="password" autocomplete="new-password"
+          <input id="newpw-password2" name="new-password-repeat" type="password" autocomplete="new-password"
                  placeholder="Повторите пароль" autocapitalize="off" spellcheck="false">
         </label>
-        <p class="field-error" id="reset-error" hidden></p>
-        <button class="btn btn-primary" id="btn-reset" type="submit">Сохранить пароль и войти</button>
+        <p class="field-error" id="newpw-error" hidden></p>
+        <button class="btn btn-primary" id="btn-newpw" type="submit">Сохранить пароль и войти</button>
         </form>
-        <button class="btn btn-ghost" id="reset-back" type="button">Назад ко входу</button>
+        <button class="btn btn-ghost" id="newpw-back" type="button">Ко входу</button>
       </div>
     </section>
 
@@ -252,7 +264,7 @@
     <section id="view-claim" hidden>
       <div class="login-card">
         <h1>Первый вход после оплаты</h1>
-        <p class="lead">Вы оплатили подписку, но ещё не задавали пароль. Введите почту и номер заказа из чека, придумайте пароль - и входите.</p>
+        <p class="lead" id="claim-lead">Вы оплатили подписку, но ещё не задавали пароль. Введите почту и номер заказа из чека, придумайте пароль - и входите.</p>
         <label class="field" for="claim-email">
           <span class="field-label">Почта</span>
           <input id="claim-email" type="email" inputmode="email" autocomplete="email"
@@ -971,6 +983,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=223"></script>
+  <script src="app.js?v=224"></script>
 </body>
 </html>
