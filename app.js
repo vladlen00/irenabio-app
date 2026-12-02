@@ -5119,6 +5119,10 @@ async function doNewPassword() {
     btn.textContent = "Входим...";
     const inn = await sb.auth.signInWithPassword({ email: data.email, password });
     if (inn.data && inn.data.session) {
+      // Смена пароля (не первый пароль): выходим на остальных устройствах. Сбой не мешает войти.
+      if (data.kind === "reset") {
+        try { await withTimeout(sb.auth.signOut({ scope: "others" }), 8000); } catch (e) {}
+      }
       formDone(newpwFormEl);
       const v = document.getElementById("view-newpw"); if (v) v.hidden = true;
       await routeHomeOrCheckout();
