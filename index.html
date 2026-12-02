@@ -57,7 +57,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=115">
+  <link rel="stylesheet" href="style.css?v=116">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -676,6 +676,9 @@
              карт не прошла ни одна оплата (Lava отменена/отказ банка, Tribute operation_rejected, suspected_fraud).
              Текст со ссылкой на поддержку ставит applyCountryPay под строку про автопродление. -->
         <p class="pay-cancel-note co-fail-only" id="co-by-note" hidden></p>
+        <!-- 02.12.2026: после отказа WayForPay, если последняя попытка была через Apple Pay или Google Pay
+             (resolve-paid-order отдаёт wallet:true по колбэку). Способ неизвестен - строки нет. -->
+        <p class="pay-cancel-note co-fail-only" id="co-wallet-note" hidden>Если платила через Apple Pay или Google Pay, попробуй ещё раз и введи данные карты вручную: так часто проходит</p>
 
         <!-- Вторая кнопка с обводкой (06.10.2026), была ссылкой и терялась. Класс pay-rub-link
              нужен applyCountryPay: на устройствах Europe/Minsk и поясов с рублёвыми картами её прячут, там свой блок pay-by.
@@ -838,7 +841,7 @@
             <div class="done-row" id="done-order-row"><span class="done-label">Номер заказа</span><b class="done-val done-order" id="done-order"></b></div>
             <button type="button" id="done-copy" class="btn btn-ghost pw-order-copy">Скопировать всё</button>
           </div>
-          <p class="done-note">Входи по этой почте и своему паролю с любого телефона или компьютера. Номер заказа пригодится, если забудешь пароль.</p>
+          <p class="done-note">Входи по этой почте и своему паролю с любого телефона или компьютера. Если забудешь пароль, на экране входа нажми «Нет пароля или забыли его?», и мы пришлём ссылку на почту.</p>
 
           <!-- Только во встроенном браузере Инстаграма, Фейсбука, Телеграма.
                iPhone (18.10.2026, живая проверка): Инстаграм не пускает x-safari-https, кнопка
@@ -985,6 +988,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=224"></script>
+  <script src="app.js?v=225"></script>
 </body>
 </html>
