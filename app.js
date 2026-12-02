@@ -1406,6 +1406,15 @@ function applyCountryPay() {
     const anchor = cancel || first;
     if (on && anchor && anchor.nextElementSibling !== byNote) anchor.after(byNote);
   }
+  // Отказ WayForPay через Apple Pay / Google Pay (02.12.2026): та же карта, введённая вручную, часто проходит.
+  // Способ неизвестен (старая метка, нет колбэка) - строки нет. Кнопку другого способа не трогаем.
+  const walletNote = document.getElementById("co-wallet-note");
+  if (walletNote) {
+    const on = !!fail && fail.t.method === "wfp" && fail.t.wallet === true;
+    walletNote.hidden = !on;
+    const anchor = cancel || first;
+    if (on && anchor && anchor.nextElementSibling !== walletNote) anchor.after(walletNote);
+  }
   // co_reserve (26.11.2026): касса после неудачи (d = причина метки) и переключение на Tribute.
   if (fail) track("co_reserve", fail.t.why || "left", true);
   if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : "wfp_to_tribute", true);
@@ -1577,8 +1586,10 @@ async function checkPaidOnce(order) {
   }, { retry: true });
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.email) return { email: data.email };
+  lastUnpaidWallet = r.state === "ok" && data.wallet === true;   // отказ WayForPay через Apple Pay / Google Pay (02.12.2026)
   return null;
 }
+var lastUnpaidWallet = false;
 async function payPoll() {
   if (!payWaitVisible()) { stopPayPoll(); return; }
   const r = readLavaReturn();
@@ -1776,7 +1787,7 @@ async function wfpUnpaidReturn(order) {
   const late = await checkPaidOnce(order);
   els.pwLoading.hidden = true;
   if (late) { showPasswordForm(order, late.email); return true; }
-  markPayTry("wfp", "wfp_unpaid", { order, email: t.email || "" });
+  markPayTry("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet });
   stripPaidParams();   // иначе перезагрузка снова откроет этот возврат
   els.viewPassword.hidden = true;
   if (t.email && els.email && !els.email.readOnly) { els.email.value = t.email; updateEmailEcho(); }
