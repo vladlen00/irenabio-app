@@ -241,7 +241,12 @@ function markPayTry(method, why, extra) {
   const prev = readPayTry();
   const failed = new Set(prev ? (Array.isArray(prev.failed) ? prev.failed : [prev.method]) : []);
   failed.add(method);
-  try { localStorage.setItem(PAY_TRY_KEY, JSON.stringify(Object.assign({ method, why, ts: Date.now(), failed: [...failed] }, extra || {}))); } catch {}
+  // Её прежняя цена (02.12.2026): возврат с оплаты грузит страницу заново, и касса «Оплата не прошла» без
+  // метки показала бы текущую. Берём действующую, иначе прежнюю метку той же почты. Сумму к оплате всё равно
+  // назначает сервер (shown_amount, price_changed).
+  const ex = extra || {};
+  const kept = keptPriceOv || (prev && prev.kept && (!ex.email || !prev.email || prev.email === ex.email) ? prev.kept : null);
+  try { localStorage.setItem(PAY_TRY_KEY, JSON.stringify(Object.assign({ method, why, ts: Date.now(), failed: [...failed] }, kept ? { kept } : {}, ex))); } catch {}
 }
 function readPayTry() {
   try {
@@ -1330,6 +1335,9 @@ function applyCountryPay() {
   const region = payRegion();
   const rubFirst = region !== "";
   const fail = coFailState();
+  // Прежняя цена из метки попытки (02.12.2026): гостья после возврата с оплаты. Вошедшей её перезапишет
+  // loadKeptPrice по ответу сервера.
+  if (fail && fail.t.kept && !keptPriceOv) { setKeptPrice(fail.t.kept); checkoutFillPrice(); }
   const view = els.viewCheckout;
   const wasFail = !!view && view.classList.contains("co-fail");
   if (view) view.classList.toggle("co-fail", !!fail);
@@ -1410,7 +1418,7 @@ function applyCountryPay() {
   // Способ неизвестен (старая метка, нет колбэка) - строки нет. Кнопку другого способа не трогаем.
   const walletNote = document.getElementById("co-wallet-note");
   if (walletNote) {
-    const on = !!fail && fail.t.method === "wfp" && fail.t.wallet === true;
+    const on = !!fail && fail.t.method === "wfp" && fail.t.wallet === true;   // при 1135 сервер wallet не отдаёт
     walletNote.hidden = !on;
     const anchor = cancel || first;
     if (on && anchor && anchor.nextElementSibling !== walletNote) anchor.after(walletNote);
