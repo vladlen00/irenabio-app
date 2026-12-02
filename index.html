@@ -10,7 +10,9 @@
        ОДНОРАЗОВАЯ ЗАТИРКА: у тех, кто раньше переключался тумблером, в localStorage лежит
        irena_theme='light'. Тумблера больше нет, светлых токенов тоже - ключ снимаем, иначе
        он вечно висит мусором и путает при отладке. -->
-  <script>/* Ссылка из письма «пароль» (#reset=<токен>, 02.12.2026): снимаем токен из адреса раньше счётчиков и истории. */(function(){try{var m=/^#reset=([A-Za-z0-9_-]{43})$/.exec(location.hash);if(m){window.__irenaResetToken=m[1];history.replaceState(null,'',location.pathname+location.search);}}catch(e){}})();</script>
+  <script>/* Ссылка из письма «пароль» (#reset=<токен>, 02.12.2026): снимаем токен из адреса раньше счётчиков и истории.
+     Если сайт уже открыт во вкладке, переход по ссылке меняет только # и страница НЕ перезагружается (роутер стёр бы
+     токен молча): тогда кладём токен в sessionStorage и перезагружаем, при загрузке забираем и сразу удаляем. */(function(){var K='irena_reset_tok',R=/^#reset=([A-Za-z0-9_-]{43})$/;try{var m=R.exec(location.hash),t=m?m[1]:sessionStorage.getItem(K);sessionStorage.removeItem(K);if(m)history.replaceState(null,'',location.pathname+location.search);if(t&&/^[A-Za-z0-9_-]{43}$/.test(t))window.__irenaResetToken=t;}catch(e){}function H(){var m=R.exec(location.hash);if(!m)return;try{sessionStorage.setItem(K,m[1]);history.replaceState(null,'',location.pathname+location.search);}catch(e){}location.reload();}window.addEventListener('popstate',H);window.addEventListener('hashchange',H);})();</script>
   <script>(function(){try{document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('irena_theme')==='light')localStorage.removeItem('irena_theme');}catch(e){}})();</script>
   <title>Женский Биохакинг с Иреной Пол</title>
   <!-- ИКОНКИ. Все PNG намеренно БЕЗ прозрачности: iOS скругляет углы сама, а
@@ -227,7 +229,7 @@
         </form>
         <div id="reset-sent" hidden>
           <p class="lead">Если эта почта есть у нас, мы отправили на неё ссылку.</p>
-          <p class="reassure">Ссылка работает 60 минут и один раз. Письма нет несколько минут - загляните в «Спам» и «Промоакции».</p>
+          <p class="reassure">Ссылка работает 60 минут и один раз. Если письма нет через несколько минут, загляните в «Спам» и «Промоакции».</p>
         </div>
         <p class="alt-pay"><a href="#" id="reset-to-claim" role="button">Оплатили, пароль ещё не задавали, а письмо не пришло? По номеру заказа</a></p>
         <button class="btn btn-ghost" id="reset-back" type="button">Назад ко входу</button>
