@@ -5380,6 +5380,13 @@ function buyFromTag() { return BUY_FROM; }
 let buyIntent = (function () {
   try { return new URLSearchParams(location.search).get("buy") === "1"; } catch (e) { return false; }
 })();
+// ?renew=1 (02.12.2026): кнопка «Оплатить» в письме «Оплата за приложение Ирены не прошла» (renewal-fail-email).
+// Вошедшая в отсрочке (grace) - сразу касса (как «Оплатить» на экране подписки: цену с сохранённой ставит
+// web-subscription), уже оплатившая (active) - обычный дом, кассы нет. Без входа - касса гостьи (как ?buy=1:
+// прежнюю цену сервер ставит на первом нажатии). Флаг гасится после первого использования, как buyIntent.
+let renewIntent = (function () {
+  try { return new URLSearchParams(location.search).get("renew") === "1"; } catch (e) { return false; }
+})();
 // Протухший вход + ?buy=1 (24.10.2026). Раньше такая женщина попадала на витрину: ветка
 // ?buy=1 стоит только у «ключа сессии нет вовсе». Мёртвый ключ снимаем локально, без сети,
 // иначе hasStoredSession продолжит врать и «назад» с кассы (scRouteByHash) не вернёт на витрину.
@@ -5399,7 +5406,8 @@ async function routeHomeOrCheckout(opts) {
     // Вошла, но доступа нет, и пришла по стикеру ?free= (25.11.2026): бесплатный день публичный,
     // открываем его, как гостье. Касса и «ЗАКОНЧИЛАСЬ» - на следующих заходах, как раньше.
     if (FREE_LINK && !freeLinkUsed) { openFreeLink(FREE_LINK); return; }
-    if (reason === "expired") { openSubscription({ standalone: true }); return; }
+    if (reason === "expired" && !renewIntent) { openSubscription({ standalone: true }); return; }
+    renewIntent = false;
     checkoutBackTo = null; showCheckout();
   };
   // Незалогиненная (и та, у кого сессия протухла) видит ВИТРИНУ, а не голый старт:
@@ -5407,7 +5415,7 @@ async function routeHomeOrCheckout(opts) {
   const noSession = () => {
     if (paidFallback) return paidFallback();
     if (readLavaReturn()) { showPayWait(); return; }
-    if (buyIntent) { buyIntent = false; buyWithDeadSession(); return; }
+    if (buyIntent || renewIntent) { buyIntent = false; renewIntent = false; buyWithDeadSession(); return; }
     // Протухший вход + ?free= (25.11.2026): ключ сессии в localStorage остался, сервер её не
     // признал. Она такая же гостья, и стикер обязан открыть день, а не витрину.
     if (FREE_LINK && !freeLinkUsed) { openFreeLink(FREE_LINK); return; }
@@ -5436,7 +5444,12 @@ async function routeHomeOrCheckout(opts) {
     const home = r.data || {};
     // Доступ открыт -> чистим ?paid=1&order= СРАЗУ. Иначе адрес живёт в истории и на каждом
     // заходе снова показывает "Оплата прошла, задайте пароль" залогиненной женщине.
-    if (home.access) { stripPaidParams(); renderHome(home); openReturnDay(); return; }
+    if (home.access) {
+      stripPaidParams(); renderHome(home);
+      if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; showCheckout(); return; }
+      renewIntent = false;
+      openReturnDay(); return;
+    }
     noAccess(home.reason);       // сервер ответил и сказал: доступа нет
     return;
   }
