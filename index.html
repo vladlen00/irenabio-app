@@ -677,8 +677,8 @@
              Текст со ссылкой на поддержку ставит applyCountryPay под строку про автопродление. -->
         <p class="pay-cancel-note co-fail-only" id="co-by-note" hidden></p>
         <!-- 02.12.2026: после отказа WayForPay, если последняя попытка была через Apple Pay или Google Pay
-             (resolve-paid-order отдаёт wallet:true по колбэку). Способ неизвестен - строки нет. -->
-        <p class="pay-cancel-note co-fail-only" id="co-wallet-note" hidden>Если платила через Apple Pay или Google Pay, попробуй ещё раз и введи данные карты вручную: так часто проходит</p>
+             (resolve-paid-order отдаёт wallet:true по колбэку, кроме 1135). Способ неизвестен - строки нет. -->
+        <p class="pay-cancel-note co-fail-only" id="co-wallet-note" hidden>Если платила через Apple Pay или Google Pay, введи данные карты вручную: так часто проходит</p>
 
         <!-- Вторая кнопка с обводкой (06.10.2026), была ссылкой и терялась. Класс pay-rub-link
              нужен applyCountryPay: на устройствах Europe/Minsk и поясов с рублёвыми картами её прячут, там свой блок pay-by.
