@@ -20,7 +20,7 @@ const CREATE_CHECKOUT_URL = SUPABASE_URL + "/functions/v1/create-checkout";
 const CREATE_LAVA_INVOICE_URL = SUPABASE_URL + "/functions/v1/create-lava-invoice";
 const CREATE_TRIBUTE_ORDER_URL = SUPABASE_URL + "/functions/v1/create-tribute-order";   // Tribute (11.10.2026)
 const RESOLVE_ORDER_URL = SUPABASE_URL + "/functions/v1/resolve-paid-order";
-const RESET_PASSWORD_URL = SUPABASE_URL + "/functions/v1/reset-password";   // сброс пароля по номеру заказа
+const RESET_PASSWORD_URL = SUPABASE_URL + "/functions/v1/reset-password";   // ссылка на пароль по почте (02.12.2026)
 const CLAIM_ACCOUNT_URL = SUPABASE_URL + "/functions/v1/claim-account";     // ПЕРВЫЙ пароль по номеру заказа (нет auth-аккаунта)
 const ATTACH_IDENTITY_URL = SUPABASE_URL + "/functions/v1/attach-web-identity";
 const VERIFY_ACCESS_URL = SUPABASE_URL + "/functions/v1/verify-access-web";
@@ -2061,7 +2061,7 @@ els.form.addEventListener("submit", (e) => {
   // Единственный выход с экрана пароля: чистит адрес (иначе перезагрузка вернёт сюда же) и ведёт
   // на старт. Покрывает оба случая - битую ссылку и чужой/старый заказ в адресе.
   bind("pw-dead-end-out", () => { leavePaymentReturn(); showStart(); });
-  bind("pw-forgot-link", () => showResetPrefilled(state.email, state.order)); // "не помню пароль" -> восстановление с готовыми полями
+  bind("pw-forgot-link", () => showReset(state.email)); // "не помню пароль" -> ссылка на почту, почта подставлена
   bind("pw-have-login-link", () => {                   // старая ссылка, пароль уже задан -> вход с её почтой
     const email = state.email;
     leavePaymentReturn();
@@ -2073,7 +2073,7 @@ els.form.addEventListener("submit", (e) => {
   bind("btn-lava-pay", () => onLavaPay());            // экран 2 -> счёт и оплата в той же вкладке (Lava)
   bind("btn-paid-check", () => onPaidCheck());         // экран 4 -> ручная проверка
   bind("btn-pay-back", () => { clearLavaReturn(); showCheckout(); }); // экран 4 -> выход к тарифам (чистит stash)
-  bind("start-paid-help", () => openOrderPassword());  // старт: "оплатили, но ещё не заходили?" -> общая форма "Пароль по номеру заказа" (28.11.2026)
+  bind("start-paid-help", () => showReset());  // старт: "оплатили, но ещё не заходили?" -> ссылка на почту (02.12.2026)
   const curOpts = document.getElementById("cur-opts");
   if (curOpts) curOpts.addEventListener("change", (e) => {
     if (e.target.name === "lavacur") { state.lavaCurrency = e.target.value === "EUR" ? "EUR" : (e.target.value === "SBP" ? "SBP" : "RUB"); paintCur(); }
@@ -4932,6 +4932,7 @@ function showLogin() {
   els.viewCheckout.hidden = true;
   const vr0 = document.getElementById("view-reset"); if (vr0) vr0.hidden = true;
   const vc0 = document.getElementById("view-claim"); if (vc0) vc0.hidden = true;
+  const vn0 = document.getElementById("view-newpw"); if (vn0) vn0.hidden = true;
   const vl = document.getElementById("view-login"); if (vl) vl.hidden = false;
   showLoginError("");
   resetLoginForm();
@@ -4975,7 +4976,7 @@ async function doLogin() {
       // иначе оформить. Оба пути явные, чтобы уже оплативший не ушёл во вторую оплату.
       showLoginError(null, "Неверная почта или пароль. Первый раз после оплаты? <a href=\"#\" id=\"login-err-claim\" style=\"color:inherit;text-decoration:underline\">Создайте пароль</a>. Ещё нет подписки? <a href=\"#\" id=\"login-err-signup\" style=\"color:inherit;text-decoration:underline\">Оформить</a>.");
       const lc = document.getElementById("login-err-claim");
-      if (lc) lc.addEventListener("click", (e) => { e.preventDefault(); openOrderPassword(email); });
+      if (lc) lc.addEventListener("click", (e) => { e.preventDefault(); showReset(email); });
       const l = document.getElementById("login-err-signup");
       if (l) l.addEventListener("click", (e) => { e.preventDefault(); checkoutBackTo = "login"; showCheckout(); });
       btn.disabled = false; btn.textContent = "Войти";
@@ -4991,33 +4992,39 @@ async function doLogin() {
   }
 }
 
-// ===================== ВОССТАНОВЛЕНИЕ ПАРОЛЯ по номеру заказа (без писем) =====================
-let resetFormEl = null;   // ссылка на форму сброса: после удачного сброса её нет в DOM (formDone)
-function showReset() {
+// ===================== ПАРОЛЬ ПО ССЫЛКЕ НА ПОЧТУ (02.12.2026) =====================
+// «Нет пароля или забыли его?»: одно поле почты -> reset-password {email}. Ответ сервера всегда один
+// и тот же, есть почта или нет, поэтому и экран один: «Если эта почта есть у нас, мы отправили на неё
+// ссылку». Письмо уходит готовой учётке (новый пароль) и оплатившей без учётки (первый пароль).
+// Ссылка ведёт на #reset=<токен>: index.html снимает токен из адреса, экран «Новый пароль» шлёт
+// {token, password}. Смена пароля по номеру заказа закрыта (дыра 01.12); номер заказа остался только
+// для первого пароля (экран claim, claim-account), учётке с паролем он отказывает.
+let resetFormEl = null;   // ссылка на форму: после отправки её нет в DOM (formDone)
+let newpwFormEl = null;
+function hideAuthViews() {
+  ["view-start", "view-login", "view-claim", "view-reset", "view-newpw"].forEach((id) => {
+    const v = document.getElementById(id); if (v) v.hidden = true;
+  });
+  els.viewCheckout.hidden = true;
+}
+function showReset(email) {
   formBack(resetFormEl);
   hidePayFlowExtra();
   if (siteHeader) siteHeader.hidden = false;
   if (siteFooter) siteFooter.hidden = false;
-  const vs = document.getElementById("view-start"); if (vs) vs.hidden = true;
-  const vl = document.getElementById("view-login"); if (vl) vl.hidden = true;
-  els.viewCheckout.hidden = true;
-  const vc0 = document.getElementById("view-claim"); if (vc0) vc0.hidden = true;
+  const vsc = document.getElementById("view-showcase"); if (vsc) vsc.hidden = true;
+  scChrome(false);
+  hideAuthViews();
   const vr = document.getElementById("view-reset"); if (vr) vr.hidden = false;
-  const lead = document.getElementById("reset-lead"); if (lead) lead.textContent = RESET_LEAD;
-  const hint = document.getElementById("reset-hint");
-  if (hint) hint.innerHTML = orderHintHtml();
+  const sent = document.getElementById("reset-sent"); if (sent) sent.hidden = true;
   const btn = document.getElementById("btn-reset"); if (btn) { btn.disabled = false; btn.textContent = RESET_BTN; }
   showResetError("");
-  const em = document.getElementById("reset-email"); if (em) em.focus();
+  const em = document.getElementById("reset-email");
+  if (em) { if (email) em.value = email; em.focus(); }
   window.scrollTo(0, 0);
 }
-// Форма «Пароль по номеру заказа» (28.11.2026) одна на два случая: пароля ещё нет (оплатила,
-// не заходила) и пароль забыт. reset-password отвечает no_account, если аккаунта нет, и
-// doReset тогда сам зовёт claim-account. Отдельный экран claim остался в коде, но со входа
-// и старта сюда больше не ведут.
-const RESET_LEAD = "Введите почту и номер заказа и придумайте пароль.";
-const RESET_BTN = "Сохранить пароль и войти";
-// Подсказка про номер заказа: одна на форму сброса и экран claim. Пример обезличенный.
+const RESET_BTN = "Прислать ссылку";
+// Подсказка про номер заказа (экран claim). Пример обезличенный.
 function orderHintHtml() {
   return "Номер заказа есть в письме «Добро пожаловать» от Ирены и на экране сразу после оплаты. Он начинается с wfp_ или trb_, например wfp_1795…_3f9a…, а при оплате через Lava это длинный код с дефисами. Не находите - напишите " + supportTgHtml() + ", откроем вручную.";
 }
@@ -5027,23 +5034,14 @@ function looksLikeOrderRef(v) {
   return /^wfp_\d+_[0-9a-f]+$/i.test(s) || /^trb_[0-9a-f]+$/i.test(s)
     || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
-// Вход в общую форму: что известно, подставляем; фокус в первое пустое поле.
-// notice заменяет вводную строку формы (сверху, не красным).
+// Первый пароль по номеру заказа (экран claim) с тем, что уже известно. notice - вместо вводной строки.
 function openOrderPassword(email, order, notice) {
-  showReset();
-  const em = document.getElementById("reset-email"); if (em && email) em.value = email;
-  const or = document.getElementById("reset-order"); if (or && order) or.value = order;
-  const lead = document.getElementById("reset-lead"); if (lead && notice) lead.textContent = notice;
-  const next = !(em && em.value) ? em : !(or && or.value) ? or : document.getElementById("reset-password");
+  showClaim();
+  const em = document.getElementById("claim-email"); if (em && email) em.value = email;
+  const or = document.getElementById("claim-order"); if (or && order) or.value = order;
+  const lead = document.getElementById("claim-lead"); if (lead && notice) lead.textContent = notice;
+  const next = !(em && em.value) ? em : !(or && or.value) ? or : document.getElementById("claim-password");
   if (next) next.focus();
-}
-// Восстановление с уже подставленными почтой и номером заказа: оба значения есть на экране
-// пароля, заставлять вводить их заново незачем. Фокус сразу в поле нового пароля.
-function showResetPrefilled(email, order) {
-  showReset();
-  const em = document.getElementById("reset-email"); if (em && email) em.value = email;
-  const or = document.getElementById("reset-order"); if (or && order) or.value = order;
-  const pw = document.getElementById("reset-password"); if (pw) pw.focus();
 }
 function showResetError(msg, html) {
   const el = document.getElementById("reset-error");
@@ -5054,96 +5052,86 @@ function showResetError(msg, html) {
 async function doReset() {
   const btn = document.getElementById("btn-reset");
   const email = normalizeEmail(document.getElementById("reset-email").value);
-  const order = (document.getElementById("reset-order").value || "").trim();
-  const password = document.getElementById("reset-password").value || "";
-  const password2 = document.getElementById("reset-password2").value || "";
   showResetError("");
   if (!emailValid(email)) { showResetError(EMAIL_HINT); document.getElementById("reset-email").focus(); return; }
-  if (!order) { showResetError("Введите номер заказа."); document.getElementById("reset-order").focus(); return; }
-  if (password.length < 8) { showResetError("Пароль минимум 8 символов."); document.getElementById("reset-password").focus(); return; }
-  if (password !== password2) { showResetError("Пароли не совпадают."); document.getElementById("reset-password2").focus(); return; }
-  if (!sb) { showResetError("Не удалось загрузить вход. Обновите страницу."); return; }
-  btn.disabled = true; btn.textContent = "Проверяем...";
-  {
-    // БЕЗ автоповтора: у функции лимит 5/мин, повтор сжёг бы его. Повторяет человек.
-    const r = await sbFetch(RESET_PASSWORD_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, orderReference: order, password }),
-    });
-    if (r.state === "unreachable") {
-      showResetError(netMsg(r));
-      btn.disabled = false; btn.textContent = RESET_BTN;
-      return;
-    }
-    const res = { ok: r.state === "ok", status: r.status };
-    const data = r.data || {};
-    if (res.ok && data.ok) {
-      // пароль сменён на сервере -> входим им же -> в приложение
-      btn.textContent = "Входим...";
-      const inn = await sb.auth.signInWithPassword({ email, password });
-      if (inn.data && inn.data.session) { formDone(resetFormEl); await routeHomeOrCheckout(); return; }
-      // редкий случай: пароль сменён, авто-вход не удался -> отправляем на вход
-      showResetError(null, "Пароль обновлён. Войдите с новым паролем.");
-      setTimeout(showLogin, 1400);
-      return;
-    }
-    // Аккаунта нет (28.11.2026): пара почта+номер сервером уже проверена, заказ не погашен.
-    // Без ошибки создаём аккаунт через claim-account с теми же данными и входим, как после claim.
-    if (data.reason === "no_account") { await resetViaClaim(btn, email, order, password); return; }
-    // Заказ уже потрачен на смену пароля: одноразовость, второго сброса этим номером не будет.
-    // Совета "войдите старым паролем" тут нет намеренно: женщина пришла именно потому, что его
-    // не помнит. Единственный рабочий выход - поддержка.
-    if (data.reason === "order_used") {
-      showResetError(null, "Этим номером пароль уже меняли, второй раз он не работает. Напишите нам, откроем доступ: " + supportTgHtml());
-      btn.disabled = false; btn.textContent = RESET_BTN;
-      return;
-    }
-    if (res.status === 429) {
-      showResetError("Слишком много попыток. Подождите минуту и попробуйте снова.");
-    } else {
-      // анти-энумерация: единый текст на ЛЮБОЙ промах (неверный email/заказ/не оплачен; нет логина - no_account выше)
-      showResetError(null, "Почта и номер заказа не совпали. Не сходится - напишите в поддержку " + supportTgHtml() + ".");
-    }
-    btn.disabled = false; btn.textContent = RESET_BTN;
-  }
-}
-
-// Вторая половина общей формы: reset-password сказал no_account -> claim-account тем же телом.
-// Без автоповтора, как doClaim: создаёт аккаунт, лимит 5/мин.
-async function resetViaClaim(btn, email, order, password) {
-  const done = () => { btn.disabled = false; btn.textContent = RESET_BTN; };
-  const r = await sbFetch(CLAIM_ACCOUNT_URL, {
+  btn.disabled = true; btn.textContent = "Отправляем...";
+  // БЕЗ автоповтора: лимит 5/мин на адрес и 3 письма в час на почту. Повторяет человек.
+  const r = await sbFetch(RESET_PASSWORD_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, orderReference: order, password }),
+    body: JSON.stringify({ email }),
   });
-  if (r.state === "unreachable") { showResetError(netMsg(r)); done(); return; }
+  if (r.state === "unreachable") { showResetError(netMsg(r)); btn.disabled = false; btn.textContent = RESET_BTN; return; }
+  if (r.status === 429) { showResetError("Слишком много попыток. Подождите минуту и попробуйте снова."); btn.disabled = false; btn.textContent = RESET_BTN; return; }
+  // Любой другой исход - один и тот же экран: так никто не узнает, чья почта у нас есть.
+  formDone(resetFormEl);
+  const sent = document.getElementById("reset-sent"); if (sent) sent.hidden = false;
+}
+
+function showNewPassword() {
+  formBack(newpwFormEl);
+  hidePayFlowExtra();
+  if (siteHeader) siteHeader.hidden = false;
+  if (siteFooter) siteFooter.hidden = false;
+  const vsc = document.getElementById("view-showcase"); if (vsc) vsc.hidden = true;
+  scChrome(false);
+  hideAuthViews();
+  const v = document.getElementById("view-newpw"); if (v) v.hidden = false;
+  showNewpwError("");
+  const btn = document.getElementById("btn-newpw"); if (btn) { btn.disabled = false; btn.textContent = NEWPW_BTN; }
+  const pw = document.getElementById("newpw-password"); if (pw) pw.focus();
+  window.scrollTo(0, 0);
+}
+const NEWPW_BTN = "Сохранить пароль и войти";
+function showNewpwError(msg, html) {
+  const el = document.getElementById("newpw-error");
+  if (!el) return;
+  if (html) el.innerHTML = html; else el.textContent = msg || "";
+  el.hidden = !(msg || html);
+}
+function newpwExpired() {
+  showNewpwError(null, "Ссылка устарела. <a href=\"#\" id=\"newpw-again\" style=\"color:inherit;text-decoration:underline\">Запросите новую</a>.");
+  const a = document.getElementById("newpw-again");
+  if (a) a.addEventListener("click", (e) => { e.preventDefault(); showReset(); });
+}
+async function doNewPassword() {
+  const btn = document.getElementById("btn-newpw");
+  const token = window.__irenaResetToken || "";
+  const password = document.getElementById("newpw-password").value || "";
+  const password2 = document.getElementById("newpw-password2").value || "";
+  showNewpwError("");
+  if (!token) { newpwExpired(); return; }
+  if (password.length < 8) { showNewpwError("Пароль минимум 8 символов."); document.getElementById("newpw-password").focus(); return; }
+  if (password !== password2) { showNewpwError("Пароли не совпадают."); document.getElementById("newpw-password2").focus(); return; }
+  if (!sb) { showNewpwError("Не удалось загрузить вход. Обновите страницу."); return; }
+  btn.disabled = true; btn.textContent = "Сохраняем...";
+  // БЕЗ автоповтора: ссылка одноразовая, повтор после обрыва ответил бы «устарела».
+  const r = await sbFetch(RESET_PASSWORD_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
+  const done = () => { btn.disabled = false; btn.textContent = NEWPW_BTN; };
+  if (r.state === "unreachable") { showNewpwError(netMsg(r)); done(); return; }
   const data = r.data || {};
-  if (r.state === "ok" && data.ok) {
+  if (r.state === "ok" && data.ok && data.email) {
+    window.__irenaResetToken = "";
     btn.textContent = "Входим...";
-    const inn = await sb.auth.signInWithPassword({ email, password });
-    if (inn.data && inn.data.session) { formDone(resetFormEl); a2hsAfterPw = true; showPaidDone(email, order); return; }
-    showResetError(null, "Пароль сохранён. Войдите с ним.");
-    setTimeout(showLogin, 1400);
+    const inn = await sb.auth.signInWithPassword({ email: data.email, password });
+    if (inn.data && inn.data.session) {
+      formDone(newpwFormEl);
+      const v = document.getElementById("view-newpw"); if (v) v.hidden = true;
+      await routeHomeOrCheckout();
+      return;
+    }
+    showNewpwError(null, "Пароль сохранён. Войдите с ним.");
+    setTimeout(() => { showLogin(); const em = document.getElementById("login-email"); if (em) em.value = data.email; }, 1400);
     return;
   }
-  if (data.reason === "already_registered") {
-    // Аккаунт с этой почтой есть, но с заказом не связан: на вход с подставленной почтой.
-    showLogin();
-    const em = document.getElementById("login-email"); if (em) em.value = email;
-    showLoginError("Аккаунт уже есть, войдите с паролем.");
-    const pw = document.getElementById("login-password"); if (pw) pw.focus();
-    return;
-  }
-  if (data.reason === "no_active_subscription") {
-    showResetError(null, "По этому заказу нет активной подписки. Если срок вышел - оформите заново, или напишите " + supportTgHtml() + ".");
-  } else if (r.status === 429) {
-    showResetError("Слишком много попыток. Подождите минуту и попробуйте снова.");
-  } else {
-    showResetError(null, "Почта и номер заказа не совпали. Не сходится - напишите в поддержку " + supportTgHtml() + ".");
-  }
-  done();
+  if (data.reason === "link_expired") { window.__irenaResetToken = ""; newpwExpired(); done(); return; }
+  if (data.reason === "password_rejected") { showNewpwError("Этот пароль не подходит, придумайте другой."); done(); return; }
+  if (r.status === 429) { showNewpwError("Слишком много попыток. Подождите минуту и попробуйте снова."); done(); return; }
+  showNewpwError(NET_MSG); done();
 }
 
 // ============ ПЕРВЫЙ ВХОД ПОСЛЕ ОПЛАТЫ: создать пароль по номеру заказа (auth-аккаунта ещё нет) ============
@@ -5154,6 +5142,7 @@ function showClaim() {
   const vs = document.getElementById("view-start"); if (vs) vs.hidden = true;
   const vl = document.getElementById("view-login"); if (vl) vl.hidden = true;
   const vr = document.getElementById("view-reset"); if (vr) vr.hidden = true;
+  const vn = document.getElementById("view-newpw"); if (vn) vn.hidden = true;
   els.viewCheckout.hidden = true;
   const vc = document.getElementById("view-claim"); if (vc) vc.hidden = false;
   const hint = document.getElementById("claim-hint");
@@ -5238,19 +5227,25 @@ async function doClaim() {
   // передумавшая входить, попадала не туда, откуда пришла.
   bind("login-back", (e) => { e.preventDefault(); showShowcase(); });
   bind("login-to-signup", (e) => { e.preventDefault(); checkoutBackTo = "login"; showCheckout(); });
-  // «Нет пароля или забыли его?» (28.11.2026): общая форма, почта из поля входа.
-  bind("login-to-reset", (e) => { e.preventDefault(); openOrderPassword(normalizeEmail(document.getElementById("login-email").value)); });
+  // «Нет пароля или забыли его?» (02.12.2026): ссылка на почту, почта из поля входа.
+  bind("login-to-reset", (e) => { e.preventDefault(); showReset(normalizeEmail(document.getElementById("login-email").value)); });
   resetFormEl = document.getElementById("reset-form");   // <form>: кнопка отправляет, doReset тот же
   if (resetFormEl) resetFormEl.addEventListener("submit", (e) => { e.preventDefault(); doReset(); });
   bind("reset-back", (e) => { e.preventDefault(); showLogin(); });
-  const reye = document.getElementById("reset-eye");
-  const rpw = document.getElementById("reset-password");
-  if (reye && rpw) reye.addEventListener("click", () => {
-    const m = rpw.type === "password"; rpw.type = m ? "text" : "password"; reye.textContent = m ? "скрыть" : "показать";
+  bind("reset-to-claim", (e) => { e.preventDefault(); openOrderPassword(normalizeEmail(document.getElementById("reset-email").value)); });
+  const re0 = document.getElementById("reset-email");
+  if (re0) re0.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); submitForm(resetFormEl, doReset); } });
+  newpwFormEl = document.getElementById("newpw-form");   // <form>: браузер предложит сохранить новый пароль
+  if (newpwFormEl) newpwFormEl.addEventListener("submit", (e) => { e.preventDefault(); doNewPassword(); });
+  bind("newpw-back", (e) => { e.preventDefault(); showLogin(); });
+  const neye = document.getElementById("newpw-eye");
+  const npw = document.getElementById("newpw-password");
+  if (neye && npw) neye.addEventListener("click", () => {
+    const m = npw.type === "password"; npw.type = m ? "text" : "password"; neye.textContent = m ? "скрыть" : "показать";
   });
-  ["reset-email", "reset-order", "reset-password", "reset-password2"].forEach((id) => {
+  ["newpw-password", "newpw-password2"].forEach((id) => {
     const e = document.getElementById(id);
-    if (e) e.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); submitForm(resetFormEl, doReset); } });
+    if (e) e.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); submitForm(newpwFormEl, doNewPassword); } });
   });
   bind("btn-claim", (e) => { e.preventDefault(); doClaim(); });
   bind("claim-back", (e) => { e.preventDefault(); showStart(); });
@@ -6659,7 +6654,10 @@ if (loginBack) {
 // Метка ?from=demo-<апп> в адресе ОСТАЁТСЯ (демо-копии её ставят), но на маршрут
 // больше не влияет: незалогиненная в любом случае попадает на витрину. Читать её
 // снова придётся, когда заведём source_tag в pending_checkouts.
-if (startParams.get("paid") === "1" && startParams.get("order")) {
+if (window.__irenaResetToken) {
+  // Ссылка из письма «пароль» (02.12.2026): токен уже снят из адреса в index.html.
+  showNewPassword();
+} else if (startParams.get("paid") === "1" && startParams.get("order")) {
   // ?paid приходит по returnUrl WayForPay, НО адрес остаётся в истории и открывается снова.
   // Поэтому сначала спрашиваем про доступ, и только если его нет - показываем экран пароля.
   // Есть сессия -> обычный маршрут (дом + чистка адреса), а экран пароля идёт запасным путём.
