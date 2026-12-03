@@ -936,7 +936,11 @@ function coFillFailEmail(fail) {
     els.email.value = fail.t.email; updateEmailEcho();
   }
   const email = normalizeEmail(els.email.value);
-  const known = !!fail && !coEmailEdit && emailValid(email);
+  // Касса по ссылке письма ?offer= (03.12.2026): почта известна, как на экране неудачи - одна строка «Доступ придёт на
+  // <почта> · изменить», поле прячется до «изменить».
+  const offer = !fail && !!offerState;
+  view.classList.toggle("co-offer", offer);
+  const known = (!!fail || offer) && !coEmailEdit && emailValid(email);
   view.classList.toggle("co-email-known", known);
   line.hidden = !known;
   const v = document.getElementById("co-fail-email-val"); if (v) v.textContent = known ? email : "";
