@@ -857,13 +857,12 @@ function paintSelected() {
 
 // Строка про автопродление на чекауте: показываем только там, где оно есть у ОБЕИХ
 // платёжек. Нет флага - нет строки: молчание лучше неверного обещания на экране оплаты.
+// 03.12.2026: абзацев «Оплата безопасна» и «Списывается только ...» на кассе больше нет, осталась строка
+// под главной кнопкой: видна только у тарифов с renews:true.
 function updateRecurrentNote() {
-  const note = document.getElementById("pay-recurrent-note");
-  if (!note) return;
   const plan = PLANS[state.plan];
-  note.hidden = !(plan && plan.renews);
-  const cancel = document.getElementById("pay-cancel-note");   // строка под главной кнопкой, то же условие
-  if (cancel) cancel.hidden = note.hidden;
+  const cancel = document.getElementById("pay-cancel-note");
+  if (cancel) cancel.hidden = !(plan && plan.renews);
   checkoutFillPrice();
   checkoutFillPrograms();
 }
@@ -889,8 +888,7 @@ function payBtnLabel() {
 //     строка держит свою высоту, и карточка не прыгает, когда цена приезжает. В снимке витрины
 //     цены нет намеренно (readShowcaseSnapshot), поэтому первый кадр без живого ответа пустой;
 //   главная кнопка «Оплатить 11 €» - payBtnLabel, пока кнопка ждёт оплату, меняется только label;
-//   абзац «Списывается только ...» - сумма, а при рублёвой кассе (payRegion "rub", кнопка
-//   «Оплатить картой или по СБП») без суммы: там платят в рублях. Беларусь с кнопкой в евро - с суммой.
+//   абзаца «Списывается только ...» с 03.12.2026 нет.
 function checkoutFillPrice() {
   const price = priceLive().replace(" ", "\u00A0");   // «11 €» не рвётся строкой
   const card = document.getElementById("plan-price-1m");
@@ -906,8 +904,6 @@ function checkoutFillPrice() {
     if (!btn.disabled) btn.textContent = btn.dataset.label;
   }
   coFillCancelNote();
-  const priceEl = document.getElementById("pay-price");
-  if (priceEl) priceEl.textContent = price && payRegion() !== "rub" ? price : "стоимость подписки";
   const coNote = document.getElementById("co-price-notice");
   if (coNote) {
     // Прежняя цена (01.12.2026): вместо плашки подорожания - «Для тебя сохраняется 11 €».
@@ -1382,7 +1378,9 @@ function applyCountryPay() {
     note.textContent = euBlocked ? EU_BLOCKED_NOTE
       : region === "by" ? "Карты Беларуси: оплата в евро"
       : (rubFail ? RUB_SBP_FAIL_HINT : "Карты в рублях и СБП");
-    note.hidden = !(rubFirst || euBlocked);
+    // 03.12.2026: у "rub" на обычной кассе строки «Карты в рублях и СБП» нет (кнопка «Оплатить картой или по СБП»
+    // говорит то же), после неудачи - строка про СБП. Минск («Карты Беларуси: оплата в евро») без изменений.
+    note.hidden = !(region === "by" || euBlocked || rubFail);
   }
   const rubBtn = document.getElementById("btn-pay-rub");
   if (rubBtn && !rubBtn.disabled) {

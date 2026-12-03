@@ -263,7 +263,6 @@ a:hover { text-decoration: underline; }
 #view-checkout.co-fail #plans,
 #view-checkout.co-fail #checkout-session,
 #view-checkout.co-fail #checkout-guest-login,
-#view-checkout.co-fail #pay-recurrent-note,
 #view-checkout.co-fail .pay-by-note,
 #view-checkout.co-fail .pay-rub-link,
 #view-checkout.co-fail.co-email-known .field,
