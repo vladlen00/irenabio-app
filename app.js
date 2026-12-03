@@ -1425,8 +1425,12 @@ function applyCountryPay() {
   // 28.11.2026: "rub" внутри Инстаграма или Фейсбука - вместо этой строки блок #co-inapp-note
   // (своя строка, шаги «открыть в обычном браузере» и «Скопировать ссылку»).
   const inApp = region === "rub" && isIgFb(inAppKind());
+  // 03.12.2026: обычная касса в Инстаграме - та же строка #pay-sbp-note, что в браузере, под ней свёрнутая ссылка
+  // «Не открывается? Открой в браузере» (блок #co-inapp-note, класс is-fold). Касса по ссылке письма ?offer= - как было:
+  // строка Инстаграма и шаги сразу, без #pay-sbp-note.
+  const inAppFull = inApp && !rubFail && !!offerState;
   if (sbp) {
-    sbp.hidden = region !== "rub" || inApp || rubFail;   // после неудачи про СБП говорит строка над кнопкой
+    sbp.hidden = region !== "rub" || inAppFull || rubFail;   // после неудачи про СБП говорит строка над кнопкой
     const anchor = cancel || first;
     if (anchor && anchor.nextElementSibling !== sbp) anchor.after(sbp);
   }
@@ -1434,8 +1438,9 @@ function applyCountryPay() {
   if (ia) {
     if (inApp && !ia.innerHTML) {
       // Текст один и для ig, и для fb (решение Владлена 28.11: из Фейсбука заходов 0), inAppName здесь не нужен.
-      // 03.12.2026: после неудачи (co-fail) вместо строки - свёрнутая ссылка «Не открывается? Открой в браузере»,
-      // шаги и «Скопировать ссылку» раскрываются по нажатию (класс is-open). На обычной кассе всё как было.
+      // 03.12.2026: свёрнутая ссылка «Не открывается? Открой в браузере» (класс is-fold) после неудачи и на обычной
+      // кассе, шаги и «Скопировать ссылку» раскрываются по нажатию (класс is-open). Строка co-inapp-lead - только
+      // на кассе по ссылке письма ?offer= (inAppFull).
       ia.innerHTML = '<p class="pay-cancel-note co-inapp-lead">💡 Внутри Инстаграма оплата по СБП часто не открывается. ' +
         "Оплати картой или открой страницу в обычном браузере</p>" +
         '<p class="pay-cancel-note co-inapp-open"><a href="#">Не открывается? Открой в браузере</a></p>' +
@@ -1447,7 +1452,7 @@ function applyCountryPay() {
       const op = ia.querySelector(".co-inapp-open a");
       if (op) op.addEventListener("click", (e) => { e.preventDefault(); ia.classList.add("is-open"); track("a2hs_click", inAppKind() + ":co:open"); });
     }
-    ia.classList.toggle("is-fail", inApp && rubFail);
+    ia.classList.toggle("is-fold", inApp && !inAppFull);
     ia.hidden = !inApp;
     const anchor = (sbp && !sbp.hidden ? sbp : null) || cancel || first;
     if (inApp && anchor && anchor.nextElementSibling !== ia) anchor.after(ia);

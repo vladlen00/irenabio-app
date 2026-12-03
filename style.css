@@ -277,12 +277,12 @@ a:hover { text-decoration: underline; }
 #view-checkout.co-fail.co-fail-retry .pay-rub-link:not([hidden]),
 #view-checkout.co-fail.co-fail-blocked .pay-by-note:not([hidden]),
 #view-checkout.co-fail.co-fail-rub .pay-by-note:not([hidden]) { display: block !important; }
-/* Россия после неудачи внутри Инстаграма (03.12.2026): вместо строки и шагов - ссылка, шаги по нажатию. */
+/* Россия внутри Инстаграма (03.12.2026): после неудачи и на обычной кассе вместо строки и шагов - ссылка, шаги по нажатию (is-fold). */
 #view-checkout .co-inapp .co-inapp-open { display: none; }
-#view-checkout .co-inapp.is-fail .co-inapp-lead { display: none; }
-#view-checkout .co-inapp.is-fail .co-inapp-open { display: block; }
-#view-checkout .co-inapp.is-fail:not(.is-open) .co-inapp-body { display: none; }
-#view-checkout .co-inapp.is-fail.is-open .co-inapp-open { display: none; }
+#view-checkout .co-inapp.is-fold .co-inapp-lead { display: none; }
+#view-checkout .co-inapp.is-fold .co-inapp-open { display: block; }
+#view-checkout .co-inapp.is-fold:not(.is-open) .co-inapp-body { display: none; }
+#view-checkout .co-inapp.is-fold.is-open .co-inapp-open { display: none; }
 #view-checkout .co-inapp .co-inapp-open a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #view-checkout.co-fail h1 { margin-bottom: 6px; }
 .co-fail-email { margin: 0; text-align: center; font-size: 15px; line-height: 1.5; color: var(--muted); word-break: break-word; }
