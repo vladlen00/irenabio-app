@@ -269,6 +269,10 @@ a:hover { text-decoration: underline; }
 #view-checkout.co-fail.co-email-known .field,
 #view-checkout.co-fail.co-email-known #email-hint,
 #view-checkout.co-fail.co-email-known #email-echo { display: none !important; }
+/* Европа после отказа WayForPay (03.12.2026): первой «Попробовать ещё раз» (WayForPay), второй кнопка Tribute
+   с обводкой (co-fail-retry). Отказ 1135: строка про банк карты над кнопкой Tribute (co-fail-blocked). */
+#view-checkout.co-fail.co-fail-retry .pay-rub-link:not([hidden]),
+#view-checkout.co-fail.co-fail-blocked .pay-by-note:not([hidden]) { display: block !important; }
 #view-checkout.co-fail h1 { margin-bottom: 6px; }
 .co-fail-email { margin: 0; text-align: center; font-size: 15px; line-height: 1.5; color: var(--muted); word-break: break-word; }
 .co-fail-email strong { color: var(--text); font-weight: 600; }

@@ -272,6 +272,13 @@ function coFailState() {
   if (region === "by") return { t, next: t.method === "tribute" ? "lava" : "tribute", both: false, by: true };
   const failed = new Set(Array.isArray(t.failed) ? t.failed : [t.method]);
   const both = failed.has("wfp") && failed.has("tribute");
+  // Европа (03.12.2026, разбор 02.12: после неудачи европейки потом платят только через WayForPay): отказ
+  // WayForPay (банк отказал или ушла с формы) - первой «Попробовать ещё раз» тем же WayForPay, Tribute второй
+  // с обводкой (retry). Отказ 1135 (blocked: WayForPay не принимает страну банка карты) и ошибка открытия
+  // оплаты (pay_error) - как раньше, первой Tribute.
+  if (t.method === "wfp" && !t.blocked && (t.why === "wfp_unpaid" || t.why === "left")) {
+    return { t, next: "wfp", both, retry: true };
+  }
   const next = t.method === "wfp" ? "tribute" : t.method === "tribute" ? "wfp"
     : (failed.has("wfp") && !failed.has("tribute") ? "tribute" : "wfp");
   return { t, next, both };
@@ -870,6 +877,7 @@ function checkoutFillPrograms() {
 // станет новой сама. Пока цены нет - просто «Оплатить». Сумму к оплате назначает сервер.
 function payBtnLabel() {
   const f = coFailState();
+  if (f && f.retry) return "Попробовать ещё раз";   // Европа после отказа WayForPay (03.12.2026)
   if (f && f.next === "wfp") return "Оплатить картой";   // единственная кнопка после неудачи Tribute
   const price = priceLive().replace(" ", "\u00A0");
   return price ? "Оплатить " + price : "Оплатить";
@@ -1331,6 +1339,10 @@ function payRegion() {
 // Tribute «Оплатить картой или по СБП», после Tribute - WayForPay «Оплатить картой»), под ней
 // цена и «отключить можно в любой момент», внизу «Оферта · Возврат», а когда не прошли оба
 // способа, ещё «Резервный способ оплаты» в той же строке. "rub" и "by" метка не меняет.
+// Европа, экран «Оплата не прошла» (03.12.2026, тексты Владлена). Дело в стране банка, выпустившего карту, а не в
+// стране женщины (карта ether.fi из Европы, банк в Пуэрто-Рико).
+const EU_BLOCKED_NOTE = "Эту карту выпустил банк из страны, с которой этот способ оплаты не работает. Оплати по-другому:";
+const EU_TRIBUTE_LABEL = "Оплатить картой через другой сервис";
 function applyCountryPay() {
   const region = payRegion();
   const rubFirst = region !== "";
@@ -1341,6 +1353,13 @@ function applyCountryPay() {
   const view = els.viewCheckout;
   const wasFail = !!view && view.classList.contains("co-fail");
   if (view) view.classList.toggle("co-fail", !!fail);
+  // Европа (03.12.2026): retry - WayForPay ещё раз первой, Tribute второй с обводкой; blocked - отказ 1135,
+  // строка про банк карты над кнопкой Tribute. Только пояса вне "rub" и "by".
+  const euRetry = !!fail && !fail.by && !!fail.retry;
+  const euBlocked = !!fail && !fail.by && fail.next === "tribute" && fail.t.method === "wfp" && fail.t.blocked === true;
+  if (view) { view.classList.toggle("co-fail-retry", euRetry); view.classList.toggle("co-fail-blocked", euBlocked); }
+  const sub = document.getElementById("co-fail-sub");
+  if (sub) sub.textContent = euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
   if (fail && !wasFail) { showFormError(""); coEmailEdit = false; }   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
   const title = document.getElementById("co-title");
@@ -1352,18 +1371,26 @@ function applyCountryPay() {
   if (box) box.hidden = !tributeFirst;
   const note = document.querySelector(".pay-by-note");
   if (note) {
-    note.textContent = region === "by" ? "Карты Беларуси: оплата в евро"
+    note.textContent = euBlocked ? EU_BLOCKED_NOTE
+      : region === "by" ? "Карты Беларуси: оплата в евро"
       : (rubSbpFailHint() ? RUB_SBP_FAIL_HINT : "Карты в рублях и СБП");
-    note.hidden = !rubFirst;
+    note.hidden = !(rubFirst || euBlocked);
   }
   const rubBtn = document.getElementById("btn-pay-rub");
   if (rubBtn && !rubBtn.disabled) {
-    rubBtn.dataset.label = region !== "by" ? "Оплатить картой или по СБП"
+    // Европа (03.12.2026): Tribute на экране неудачи - «Оплатить картой через другой сервис» (СБП европейке ничего
+    // не говорит). Россия и Минск без изменений. В поясе "" эта кнопка видна только в состоянии неудачи.
+    rubBtn.dataset.label = region === "" ? EU_TRIBUTE_LABEL
+      : region !== "by" ? "Оплатить картой или по СБП"
       : (fail && fail.next === "tribute" ? "Оплатить другой картой" : "Оплатить в евро");   // "by" после неудачи Lava - Tribute
     rubBtn.textContent = rubBtn.dataset.label;
   }
   const rub = document.querySelector(".pay-rub-link");   // вторая кнопка "" -> Tribute, на обычной кассе всегда
-  if (rub) rub.hidden = rubFirst || !!fail;
+  if (rub) {
+    rub.hidden = rubFirst || (!!fail && !euRetry);   // после отказа WayForPay в Европе - вторая кнопка
+    rub.dataset.label = euRetry ? EU_TRIBUTE_LABEL : "Оплатить в рублях или по СБП";
+    if (!rub.disabled) rub.textContent = rub.dataset.label;
+  }
   const other = document.getElementById("pay-other-wrap");   // Lava, «Резервный способ оплаты · »
   if (other) other.hidden = !(fail && fail.both);   // "by" - Lava EUR и так первой кнопкой, "rub" - только Tribute
   const btn = els.btnPay;
@@ -1425,7 +1452,8 @@ function applyCountryPay() {
   }
   // co_reserve (26.11.2026): касса после неудачи (d = причина метки) и переключение на Tribute.
   if (fail) track("co_reserve", fail.t.why || "left", true);
-  if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : "wfp_to_tribute", true);
+  if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
+  if (euRetry) track("co_reserve", "wfp_retry", true);
 }
 // --- Tribute: карта (любая, включая российские) или СБП, обе с автопродлением ---
 // Заказ создаётся по клику и уходит на оплату в ЭТОЙ вкладке (как Lava). Номер заказа приходит
@@ -1595,9 +1623,11 @@ async function checkPaidOnce(order) {
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.email) return { email: data.email };
   lastUnpaidWallet = r.state === "ok" && data.wallet === true;   // отказ WayForPay через Apple Pay / Google Pay (02.12.2026)
+  lastUnpaidBlocked = r.state === "ok" && data.country_blocked === true;   // отказ 1135 (03.12.2026)
   return null;
 }
 var lastUnpaidWallet = false;
+var lastUnpaidBlocked = false;
 async function payPoll() {
   if (!payWaitVisible()) { stopPayPoll(); return; }
   const r = readLavaReturn();
@@ -1795,7 +1825,7 @@ async function wfpUnpaidReturn(order) {
   const late = await checkPaidOnce(order);
   els.pwLoading.hidden = true;
   if (late) { showPasswordForm(order, late.email); return true; }
-  markPayTry("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet });
+  markPayTry("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet, blocked: lastUnpaidBlocked });
   stripPaidParams();   // иначе перезагрузка снова откроет этот возврат
   els.viewPassword.hidden = true;
   if (t.email && els.email && !els.email.readOnly) { els.email.value = t.email; updateEmailEcho(); }
