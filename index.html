@@ -57,7 +57,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=118">
+  <link rel="stylesheet" href="style.css?v=119">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -698,19 +698,15 @@
              Строка про автопродление показывается ТОЛЬКО у тарифов с renews:true в PLANS
              (updateRecurrentNote в app.js): у снятых 6m и 12m автопродление зависит от
              платёжки - WayForPay разовый, Lava продляет, - и врать на экране оплаты нельзя.
-             23.11.2026: три абзаца вместо одного. Цену в #pay-price подставляет updateRecurrentNote
-             из get-public (priceNow на сервере), руками её здесь не писать: при подорожании
-             сменится сама. Пока ответа нет, стоит «стоимость подписки». -->
+             03.12.2026 (решение Владлена): абзацы «Оплата безопасна» и «Списывается только ... раз в
+             месяц» убраны во всех поясах, на кассе слишком много текста. Об автопродлении говорит
+             строка под кнопкой (#pay-cancel-note), условия в «Оферта · Возврат» внизу. -->
         <!-- ВХОД С КАССЫ ДЛЯ ГОСТЬИ (24.10.2026): подписчица с протухшим входом приходит сюда
              по ?buy=1 и не должна платить второй раз. Скрывается, когда показан блок «Ты вошла как».
-             С 26.11.2026 стоит внизу, над «Оплата безопасна»: первый экран разгружен. -->
+             С 26.11.2026 стоит внизу: первый экран разгружен. -->
         <p class="reassure" id="checkout-guest-login">
           Уже есть подписка? <a href="#" id="checkout-to-login" style="color:inherit;text-decoration:underline">Войти</a>
         </p>
-        <div class="pay-trust" id="pay-recurrent-note" hidden>
-          <p class="pay-legal">🔒 Оплата безопасна. Данные карты вводятся на защищённой странице платёжной системы, мы их не видим и не храним.</p>
-          <p class="pay-legal">Списывается только <span id="pay-price">стоимость подписки</span> раз в месяц, никаких скрытых платежей.</p>
-        </div>
         <p class="form-error" id="form-error" hidden></p>
 
         <!-- Оферта и возврат (26.11.2026): вместо предложения «Оплачивая, ты принимаешь...».
@@ -988,6 +984,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=228"></script>
+  <script src="app.js?v=229"></script>
 </body>
 </html>
