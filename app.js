@@ -256,7 +256,8 @@ function readPayTry() {
   } catch { return null; }
 }
 function clearPayTry() { try { localStorage.removeItem(PAY_TRY_KEY); } catch {} }
-// СОСТОЯНИЕ «ОПЛАТА НЕ ПРОШЛА» (26.11.2026), кроме поясов "rub". null - обычная касса.
+// СОСТОЯНИЕ «ОПЛАТА НЕ ПРОШЛА» (26.11.2026). null - обычная касса. "rub" с 03.12.2026: только свежая неудача
+// Tribute (rubSbpFailHint), одна кнопка Tribute «Оплатить картой» (rub: true).
 // next - единственная кнопка: после WayForPay - Tribute, после Tribute - WayForPay; после Lava
 // (резервный) - тот из двух, что ещё не пробовали. both - не прошли оба, тогда «Резервный способ оплаты».
 // Беларусь ("by", 26.11.2026): обычная касса - одна Lava EUR; после неудачи Lava - Tribute «Оплатить
@@ -266,9 +267,10 @@ let coFailDismissed = false;
 let coEmailEdit = false;   // «изменить» у известной почты: показать поле
 function coFailState() {
   const region = payRegion();
-  if (coFailDismissed || region === "rub") return null;
+  if (coFailDismissed) return null;
   const t = readPayTry();
   if (!t) return null;
+  if (region === "rub") return rubSbpFailHint() ? { t, next: "tribute", both: false, rub: true } : null;
   if (region === "by") return { t, next: t.method === "tribute" ? "lava" : "tribute", both: false, by: true };
   const failed = new Set(Array.isArray(t.failed) ? t.failed : [t.method]);
   const both = failed.has("wfp") && failed.has("tribute");
@@ -292,11 +294,11 @@ function freshLavaReturn() {
 const LAVA_FAIL_MSG = "Оплата не прошла: банк её не подтвердил. Попробуй ещё раз или другой картой.";
 const LAVA_CANCEL_MSG = "Оплата отменена. Можно попробовать ещё раз.";
 const TRIBUTE_FAIL_MSG = "Оплата не прошла. Попробуй ещё раз, другой картой или по СБП.";
-// Пояс "rub" после неудачи Tribute (28.11.2026). Экрана «Оплата не прошла» у "rub" нет, поэтому строка
-// над кнопкой Tribute (.pay-by-note) меняет текст. Причину (qr_expired и т.п.) касса не знает: Tribute
+// Пояс "rub" после неудачи Tribute (28.11.2026). С 03.12.2026 это экран «Оплата не прошла», как у Европы
+// (coFailState rub): «Попробуй ещё раз картой», эта строка над кнопкой Tribute «Оплатить картой». Причину (qr_expired и т.п.) касса не знает: Tribute
 // возвращает только ?tribute=fail, а ушедшая со страницы не возвращается вовсе. Поэтому признак -
 // свежая метка Tribute "left" или "tribute_fail" (за 24-28.11 у "rub" это почти всегда qr_expired / без ответа).
-const RUB_SBP_FAIL_HINT = "Похоже, не открылась страница СБП. Она сейчас сбоит у многих, попробуй оплатить картой.";
+const RUB_SBP_FAIL_HINT = "Страница СБП сейчас у многих не открывается. На странице оплаты оставь «Карта», так проходит.";
 const RUB_SBP_FAIL_FRESH_MS = 12 * 60 * 60 * 1000;
 function rubSbpFailHint() {
   if (payRegion() !== "rub") return false;
@@ -1357,9 +1359,15 @@ function applyCountryPay() {
   // строка про банк карты над кнопкой Tribute. Только пояса вне "rub" и "by".
   const euRetry = !!fail && !fail.by && !!fail.retry;
   const euBlocked = !!fail && !fail.by && fail.next === "tribute" && fail.t.method === "wfp" && fail.t.blocked === true;
-  if (view) { view.classList.toggle("co-fail-retry", euRetry); view.classList.toggle("co-fail-blocked", euBlocked); }
+  // Россия (03.12.2026): после неудачи Tribute тот же экран, одна кнопка Tribute «Оплатить картой», строка про СБП.
+  const rubFail = !!fail && !!fail.rub;
+  if (view) {
+    view.classList.toggle("co-fail-retry", euRetry); view.classList.toggle("co-fail-blocked", euBlocked);
+    view.classList.toggle("co-fail-rub", rubFail);
+  }
   const sub = document.getElementById("co-fail-sub");
-  if (sub) sub.textContent = euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
+  if (sub) sub.textContent = rubFail ? "Попробуй ещё раз картой"
+    : euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
   if (fail && !wasFail) { showFormError(""); coEmailEdit = false; }   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
   const title = document.getElementById("co-title");
@@ -1373,7 +1381,7 @@ function applyCountryPay() {
   if (note) {
     note.textContent = euBlocked ? EU_BLOCKED_NOTE
       : region === "by" ? "Карты Беларуси: оплата в евро"
-      : (rubSbpFailHint() ? RUB_SBP_FAIL_HINT : "Карты в рублях и СБП");
+      : (rubFail ? RUB_SBP_FAIL_HINT : "Карты в рублях и СБП");
     note.hidden = !(rubFirst || euBlocked);
   }
   const rubBtn = document.getElementById("btn-pay-rub");
@@ -1381,6 +1389,7 @@ function applyCountryPay() {
     // Европа (03.12.2026): Tribute на экране неудачи - «Оплатить картой через другой сервис» (СБП европейке ничего
     // не говорит). Россия и Минск без изменений. В поясе "" эта кнопка видна только в состоянии неудачи.
     rubBtn.dataset.label = region === "" ? EU_TRIBUTE_LABEL
+      : rubFail ? "Оплатить картой"
       : region !== "by" ? "Оплатить картой или по СБП"
       : (fail && fail.next === "tribute" ? "Оплатить другой картой" : "Оплатить в евро");   // "by" после неудачи Lava - Tribute
     rubBtn.textContent = rubBtn.dataset.label;
@@ -1410,7 +1419,7 @@ function applyCountryPay() {
   // (своя строка, шаги «открыть в обычном браузере» и «Скопировать ссылку»).
   const inApp = region === "rub" && isIgFb(inAppKind());
   if (sbp) {
-    sbp.hidden = region !== "rub" || inApp;
+    sbp.hidden = region !== "rub" || inApp || rubFail;   // после неудачи про СБП говорит строка над кнопкой
     const anchor = cancel || first;
     if (anchor && anchor.nextElementSibling !== sbp) anchor.after(sbp);
   }
@@ -1418,14 +1427,20 @@ function applyCountryPay() {
   if (ia) {
     if (inApp && !ia.innerHTML) {
       // Текст один и для ig, и для fb (решение Владлена 28.11: из Фейсбука заходов 0), inAppName здесь не нужен.
-      ia.innerHTML = '<p class="pay-cancel-note">💡 Внутри Инстаграма оплата по СБП часто не открывается. ' +
+      // 03.12.2026: после неудачи (co-fail) вместо строки - свёрнутая ссылка «Не открывается? Открой в браузере»,
+      // шаги и «Скопировать ссылку» раскрываются по нажатию (класс is-open). На обычной кассе всё как было.
+      ia.innerHTML = '<p class="pay-cancel-note co-inapp-lead">💡 Внутри Инстаграма оплата по СБП часто не открывается. ' +
         "Оплати картой или открой страницу в обычном браузере</p>" +
-        '<ol class="a2hs-steps">' + igFbSteps().map((t) => "<li>" + t + "</li>").join("") + "</ol>" +
+        '<p class="pay-cancel-note co-inapp-open"><a href="#">Не открывается? Открой в браузере</a></p>' +
+        '<div class="co-inapp-body"><ol class="a2hs-steps">' + igFbSteps().map((t) => "<li>" + t + "</li>").join("") + "</ol>" +
         '<button type="button" class="btn btn-ghost a2hs-linkcopy">Скопировать ссылку</button>' +
-        '<p class="a2hs-url" hidden></p>';
+        '<p class="a2hs-url" hidden></p></div>';
       const lc = ia.querySelector(".a2hs-linkcopy");
       if (lc) lc.addEventListener("click", () => copyHereUrl(lc, ia, inAppKind() + ":co:copy", coCleanBuyUrl()));
+      const op = ia.querySelector(".co-inapp-open a");
+      if (op) op.addEventListener("click", (e) => { e.preventDefault(); ia.classList.add("is-open"); track("a2hs_click", inAppKind() + ":co:open"); });
     }
+    ia.classList.toggle("is-fail", inApp && rubFail);
     ia.hidden = !inApp;
     const anchor = (sbp && !sbp.hidden ? sbp : null) || cancel || first;
     if (inApp && anchor && anchor.nextElementSibling !== ia) anchor.after(ia);
@@ -1452,7 +1467,7 @@ function applyCountryPay() {
   }
   // co_reserve (26.11.2026): касса после неудачи (d = причина метки) и переключение на Tribute.
   if (fail) track("co_reserve", fail.t.why || "left", true);
-  if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
+  if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : rubFail ? "rub_card" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
   if (euRetry) track("co_reserve", "wfp_retry", true);
 }
 // --- Tribute: карта (любая, включая российские) или СБП, обе с автопродлением ---
