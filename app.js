@@ -27,7 +27,8 @@ const VERIFY_ACCESS_URL = SUPABASE_URL + "/functions/v1/verify-access-web";
 const GET_HOME_URL = SUPABASE_URL + "/functions/v1/get-home";
 const GET_DAY_URL = SUPABASE_URL + "/functions/v1/get-day";
 const GET_PUBLIC_URL = SUPABASE_URL + "/functions/v1/get-public";   // витрина: без авторизации
-const GET_FILE_URL = SUPABASE_URL + "/functions/v1/get-file";       // файлы справочников: ссылка на час после проверки подписки
+const GET_FILE_URL = SUPABASE_URL + "/functions/v1/get-file";
+const PROMISED_OFFER_URL = SUPABASE_URL + "/functions/v1/promised-offer";   // ссылка письма ?offer= (03.12.2026)       // файлы справочников: ссылка на час после проверки подписки
 const MARK_DAY_DONE_URL = SUPABASE_URL + "/functions/v1/mark-day-done";
 const SET_CURRENT_SPRINT_URL = SUPABASE_URL + "/functions/v1/set-current-sprint";   // ЯВНЫЙ выбор спринта
 const PROJECT_REF = "kjzxrpwqyyjcykwbqskn";
@@ -1394,8 +1395,12 @@ function applyCountryPay() {
   }
   const rub = document.querySelector(".pay-rub-link");   // вторая кнопка "" -> Tribute, на обычной кассе всегда
   if (rub) {
-    rub.hidden = rubFirst || (!!fail && !euRetry);   // после отказа WayForPay в Европе - вторая кнопка
-    rub.dataset.label = euRetry ? EU_TRIBUTE_LABEL : "Оплатить в рублях или по СБП";
+    // Письмо «цена за тобой» (?offer=, 03.12.2026): группа C в Европе - Tribute «Оплатить картой через другой сервис»,
+    // группа D в Минске - вторая кнопка Tribute «Оплатить другой картой» под Lava. Только на обычной кассе.
+    const offerC = !fail && region === "" && offerGrp() === "C";
+    const offerD = !fail && region === "by" && offerGrp() === "D";
+    rub.hidden = offerD ? false : (rubFirst || (!!fail && !euRetry));   // после отказа WayForPay в Европе - вторая кнопка
+    rub.dataset.label = (euRetry || offerC) ? EU_TRIBUTE_LABEL : offerD ? "Оплатить другой картой" : "Оплатить в рублях или по СБП";
     if (!rub.disabled) rub.textContent = rub.dataset.label;
   }
   const other = document.getElementById("pay-other-wrap");   // Lava, «Резервный способ оплаты · »
@@ -3738,6 +3743,7 @@ function priceLive() {
 // назначает сервер: клиент шлёт shown_amount, и при расхождении заказ не создаётся.
 var keptPriceOv = null;   // var, не let: priceLive может позвать её раньше этой строки
 function setKeptPrice(p) {
+  if (!p && offerState) p = offerState.price;   // обещанная цена из письма (?offer=) держится и после web-subscription
   keptPriceOv = p && p.amount != null && Number(p.amount) > 0 ? { amount: Number(p.amount), currency: p.currency || "EUR" } : null;
 }
 // Сумма, которую женщина видит на кассе прямо сейчас (для сверки на сервере). Нет цены - не шлём.
@@ -3750,7 +3756,7 @@ function shownAmount() {
 function onPriceChanged(data) {
   if (!data || data.error !== "price_changed" || !data.price) return false;
   if (data.kept) setKeptPrice(data.price);
-  else { setKeptPrice(null); if (publicData) publicData.price = data.price; }
+  else { offerState = null; setKeptPrice(null); if (publicData) publicData.price = data.price; }
   checkoutFillPrice();
   // Прежняя цена: красной ошибки нет, хватает зелёной плашки и кнопки «Оплатить 11 €».
   if (!data.kept) showFormError("Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
@@ -5430,6 +5436,48 @@ let buyIntent = (function () {
 let renewIntent = (function () {
   try { return new URLSearchParams(location.search).get("renew") === "1"; } catch (e) { return false; }
 })();
+// ?offer=<token> (03.12.2026, письмо «цена 11 € пока за тобой», сервер promised-offer). Ведёт на кассу, как ?buy=1.
+// По токену сервер отдаёт её почту и обещанную цену: касса сразу ставит почту, 11 € и зелёную плашку. Сумму к оплате
+// всё равно решает касса на сервере (promised_prices по почте). Неверный или просроченный токен - обычная касса.
+// Токен убираем из адреса (не уйдёт дальше при пересылке ссылки) и держим в sessionStorage до конца вкладки.
+// grp (A-D) нужна кассе для подписей: C - «Оплатить картой через другой сервис», D - «Оплатить другой картой».
+const OFFER_KEY = "irenabio_offer";
+var offerState = null;   // {price, grp}; var: setKeptPrice зовут и раньше этой строки
+const OFFER_TOKEN = (function () {
+  try {
+    const u = new URL(location.href);
+    const q = (u.searchParams.get("offer") || "").trim().toLowerCase();
+    if (/^[0-9a-f]{32}$/.test(q)) {
+      sessionStorage.setItem(OFFER_KEY, q);
+      u.searchParams.delete("offer"); history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      return q;
+    }
+    const k = sessionStorage.getItem(OFFER_KEY) || "";
+    return /^[0-9a-f]{32}$/.test(k) ? k : "";
+  } catch (e) { return ""; }
+})();
+if (OFFER_TOKEN) buyIntent = true;
+function offerGrp() { return offerState ? offerState.grp : ""; }
+async function loadOffer() {
+  if (!OFFER_TOKEN) return;
+  try {
+    const r = await sbFetch(PROMISED_OFFER_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: OFFER_TOKEN }) }, { retry: true });
+    const d = r.state === "ok" ? r.data : null;
+    if (!d || !d.ok || !d.price) {
+      if (d && d.ok === false) { try { sessionStorage.removeItem(OFFER_KEY); } catch (e) {} }
+      track("offer_open", d && d.expired ? "expired" : "none");
+      return;
+    }
+    offerState = { price: { amount: Number(d.price.amount), currency: d.price.currency || "EUR" }, grp: String(d.grp || "") };
+    setKeptPrice(offerState.price);
+    if (els.email && !els.email.readOnly && !normalizeEmail(els.email.value) && d.email) { els.email.value = d.email; updateEmailEcho(); }
+    track("offer_open", offerState.grp);
+    try { applyCountryPay(); } catch (e) {}
+    try { checkoutFillPrice(); } catch (e) {}
+  } catch (e) {}
+}
+setTimeout(loadOffer, 0);   // после разбора всего файла: sbFetch и маршрут объявлены ниже
 // Протухший вход + ?buy=1 (24.10.2026). Раньше такая женщина попадала на витрину: ветка
 // ?buy=1 стоит только у «ключа сессии нет вовсе». Мёртвый ключ снимаем локально, без сети,
 // иначе hasStoredSession продолжит врать и «назад» с кассы (scRouteByHash) не вернёт на витрину.
@@ -6845,7 +6893,7 @@ if (window.__irenaResetToken) {
   // поэтому кнопка покупки добавляет ?buy=1, а «Что ещё есть» остаётся без неё.
   // «Назад» с кассы и стрелкой, и браузером ведёт на витрину: scGoCheckout ставит
   // checkoutBackTo = "showcase" и кадр истории.
-  if (startParams.get("buy") === "1") scGoCheckout(buyFromTag());
+  if (startParams.get("buy") === "1" || OFFER_TOKEN) scGoCheckout(OFFER_TOKEN ? "email_promise" : buyFromTag());   // ?offer= из письма (03.12.2026)
   else if (loginBack) showLogin();
   // Ручной возврат после Lava без входа. С витриной (22.09) бут сюда не смотрел, и женщина
   // после оплаты попадала на витрину вместо ожидания. Найдено 06.10.2026, живых оплат не было.
