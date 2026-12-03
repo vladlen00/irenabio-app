@@ -57,7 +57,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=117">
+  <link rel="stylesheet" href="style.css?v=118">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -668,7 +668,7 @@
              Chrome, Safari и браузер Инстаграма пишут «Подключение не защищено». Ставит applyCountryPay
              под строку про автопродление. -->
         <!-- 28.11.2026: вместо подсказки про «Подключение не защищено» - короче и без Яндекс Браузера. -->
-        <p class="pay-cancel-note" id="pay-sbp-note" hidden>💡 СБП сейчас работает с перебоями, надёжнее оплатить картой</p>
+        <p class="pay-cancel-note" id="pay-sbp-note" hidden>💡 На странице оплаты оставь «Карта»: СБП сейчас часто не открывается в браузере</p>
         <!-- 28.11.2026, "rub" внутри Инстаграма и Фейсбука: вместо #pay-sbp-note. Содержимое (строка, шаги igFbSteps,
              «Скопировать ссылку» на ?buy=1) собирает applyCountryPay. -->
         <div class="co-inapp" id="co-inapp-note" hidden></div>
@@ -988,6 +988,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=227"></script>
+  <script src="app.js?v=228"></script>
 </body>
 </html>
