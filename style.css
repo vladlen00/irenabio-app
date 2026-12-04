@@ -1496,3 +1496,50 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
 #view-checkout .co-why li { margin: 5px 0; padding-left: 28px; text-indent: -28px; }
 #view-checkout .co-why li span[aria-hidden] { display: inline-block; width: 24px; text-indent: 0; text-align: center; }
 #view-checkout.co-fail .co-why { display: none !important; }
+
+/* ===================== ПОИСК (04.12.2026) ===================== */
+.srch-pill { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 13px 16px; cursor: pointer;
+  background: var(--card); border: 0.5px solid var(--border); border-radius: 16px; color: var(--muted-home); font-size: 15px; }
+.srch-pill i { font-size: 19px; color: var(--accent); flex: 0 0 auto; }
+.srch-pill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srch { padding: 6px 0 28px; }
+.srch-top { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.srch-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 14px; height: 46px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); }
+.srch-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.srch-field > i { font-size: 18px; color: var(--accent); flex: 0 0 auto; }
+.srch-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text);
+  font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.srch-field input::placeholder { color: var(--muted-home); }
+.srch-field input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.srch-clear { width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted-home); display: flex;
+  align-items: center; justify-content: center; cursor: pointer; flex: 0 0 auto; }
+.srch-clear i { font-size: 18px; }
+.srch-h { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--kicker); margin: 18px 2px 10px; }
+.srch-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.srch-chip { padding: 8px 14px; border: 0; border-radius: 999px; background: var(--accent-wash); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.srch-note { font-size: 13px; color: var(--muted-home); line-height: 1.5; margin: 18px 2px 0; }
+.srch-count { font-size: 13px; color: var(--muted-home); margin: 0 2px 4px; overflow-wrap: break-word; }
+.srch-sprint { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 18px; margin-bottom: 10px; cursor: pointer;
+  background: var(--card); border: 0.5px solid var(--border); }
+.srch-cov { width: 60px; height: 60px; border-radius: 14px; background: var(--hero-grad); background-size: cover; background-position: center; flex: 0 0 auto; }
+.srch-sprint > div:nth-child(2) { flex: 1; min-width: 0; }
+.srch-sprint b { display: block; font-size: 15px; overflow-wrap: break-word; }
+.srch-sprint span { font-size: 12.5px; color: var(--ink-body-soft); }
+.srch-sprint > i { color: var(--muted-home); font-size: 18px; flex: 0 0 auto; }
+.srch mark { background: none; color: var(--accent); font-weight: inherit; }
+.srch-row .ti-lock { color: var(--muted-home); }
+.srch-more { display: block; border: 0; background: none; padding: 2px 2px 8px; font: inherit; font-size: 14px; color: var(--accent); cursor: pointer; }
+.srch-empty { text-align: center; padding: 22px 8px 4px; }
+.srch-empty-ic { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; background: var(--accent-wash);
+  display: flex; align-items: center; justify-content: center; }
+.srch-empty-ic i { font-size: 28px; color: var(--accent); }
+.srch-empty h2 { font-family: 'Playfair Display', Georgia, serif; font-weight: 500; font-size: 22px; margin: 0 0 8px; }
+.srch-empty p { font-size: 14px; color: var(--ink-body-soft); line-height: 1.55; margin: 0 0 18px; overflow-wrap: break-word; }
+.srch-cta { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; background: var(--card);
+  border: 0.5px solid var(--border); cursor: pointer; }
+.srch-cta img { width: 48px; height: 48px; flex: 0 0 auto; }
+.srch-cta > div { flex: 1; min-width: 0; }
+.srch-cta b { display: block; font-size: 15px; }
+.srch-cta span { font-size: 12.5px; color: var(--ink-body-soft); }
+.srch-cta > i { color: var(--muted-home); font-size: 18px; flex: 0 0 auto; }

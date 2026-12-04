@@ -3523,6 +3523,7 @@ function hideEntryViews() {
   const vc = document.getElementById("view-claim"); if (vc) vc.hidden = true;
   const vd = document.getElementById("view-showcase"); if (vd) vd.hidden = true;
   hideUrok();
+  hideSearchView();
   scChrome(false);
 }
 // ===================== ВИТРИНА (домашний экран для незалогиненной) =====================
@@ -4968,7 +4969,7 @@ let scHashSelf = false;
 // гарантии не даёт: 21.09 у Владлена "назад" ушёл в другой документ (старый ?plan=1m
 // из bfcache) мимо нашего popstate, и витрина не показывалась ничем.
 function scPushView(view, arg) {
-  const want = view === "day" ? "#day" : view === "checkout" ? "#checkout" : view === "urok" ? "#urok" : "";
+  const want = view === "day" ? "#day" : view === "checkout" ? "#checkout" : view === "urok" ? "#urok" : view === "search" ? "#search" : "";
   try {
     history.replaceState({ sc: view, arg: arg || null }, "", location.href);
   } catch (e) {}
@@ -5009,6 +5010,7 @@ function scRouteByHash(from) {
     if (id) { openFreeDay(id, null, true); return; }
   }
   if (h === "#urok") { openUrok(true); return; }
+  if (h === "#search") { openSearch(true); return; }   // поиск гостьи (04.12.2026)
   if (h === "#checkout") { hideUrok(); showCheckout(); return; }
   hideUrok();
   showShowcase();
@@ -5848,6 +5850,7 @@ function hideContentViews() {
   const vd = document.getElementById("view-day"); if (vd) vd.hidden = true;
   const vsub = document.getElementById("view-subscription"); if (vsub) vsub.hidden = true;
   hideUrok();
+  hideSearchView();
 }
 function backToHome() {
   // ⚠️ У ГОСТЬИ ДОМА НЕТ. Она попала сюда стрелкой приложения из бесплатного дня, и
@@ -6602,7 +6605,523 @@ function openSprints() {
 // Возврат ведёт на ПРЕДЫДУЩИЙ экран, а не всегда на дом. Кадр = {view, arg}.
 // Дом - основание: пустой стек значит "мы дома", отдельным кадром он не лежит.
 // Новый экран стоит одной строки в NAV_VIEWS.
+// ===================== ПОИСК (04.12.2026, шаг 1: на клиенте) =====================
+// Ищет по названиям и подзаголовкам дней, спринтам, PDF, урокам курса и практикам.
+// Тексты дней и расшифровки здесь не участвуют: их в браузер не отдаём (шаг 2, на сервере).
+//
+// Словарь тем: стем с "=" спереди совпадает только целым словом ("=сна" не ловит «снаружи»),
+// без "=" - началом слова ("магни" ловит «магний», «магния»). Слово запроса, попавшее в тему,
+// ищет все стемы темы: «сон» находит «сна», «спать», «засыпание», «мелатонин».
+const SEARCH_TOPICS = [
+  ["сон", "сон", "=сна", "=сну", "=сном", "=сне", "снов", "спат", "спит", "спал", "засып", "бессон", "мелатон", "пробужд", "снотвор"],
+  ["железо", "желез", "феррит", "ферит", "гемоглоб", "анеми"],
+  ["щитовидка", "щитовид", "щитовидк", "тиреои", "=ттг", "гипотире", "тирокс", "йод"],
+  ["отеки", "отек", "отеч", "лимф"],
+  ["магний", "магни"],
+  ["кортизол", "кортизол", "стресс", "надпочеч"],
+  ["тревога", "тревог", "паник", "беспокой", "спокойств"],
+  ["перименопауза", "перименопауз", "менопауз", "климакс", "прилив"],
+  ["гормоны", "гормон", "эстроген", "прогестерон", "тестостерон"],
+  ["цикл", "цикл", "менстру", "месячн", "=пмс", "овуляц"],
+  ["кишечник", "=жкт", "кишечн", "микробиом", "пищевар", "вздут", "запор"],
+  ["пробиотики", "пробиот", "пребиот", "фермент"],
+  ["клетчатка", "клетчат", "псиллиум", "арабиногалакт"],
+  ["витамин d", "=d3", "=д3", "=d", "=д"],
+  ["b12", "=b12", "=в12", "=б12", "кобаламин"],
+  ["омега", "омег", "рыбий"],
+  ["белок", "белок", "белк", "протеин"],
+  ["сахар", "сахар", "инсулин", "глюкоз", "сладк", "берберин"],
+  ["вес", "похуд", "=вес", "=веса", "=весе", "=весом", "стройн", "жир", "висцер"],
+  ["ягодицы", "ягодиц", "ягодичк", "=попа", "=попы", "=попу", "=попой", "попк"],
+  ["тазовое дно", "тазов", "=мтд", "недерж"],
+  ["диастаз", "диастаз", "живот", "пресс", "вакуум"],
+  ["осанка", "осанк", "спин"],
+  ["кожа", "кож", "морщин", "коллаген", "молодост", "омолож", "старен", "стареем"],
+  ["волосы", "волос", "выпаден"],
+  ["энергия", "энерг", "устал", "митохондр", "бодр"],
+  ["отношения", "отношен", "=муж", "мужа", "мужу", "мужем", "мужчин", "партнер", "брак", "любов", "любв"],
+  ["медитация", "медитац", "расслаб"],
+  ["дыхание", "дыхан", "дыши", "вдох"],
+  ["давление", "давлен", "сердц", "сердеч", "сосуд"],
+  ["кости", "=кости", "=кость", "костей", "костн", "кальци", "остеопор"],
+  ["мозг", "мозг", "памят", "туман", "концентрац"],
+  ["питание", "питан", "=еда", "=еды", "=еду", "ужин", "завтрак", "обед", "рецепт"],
+  ["добавки", "добавк", "=бад", "=бады", "=бадов"],
+  ["анализы", "анализ", "=кровь", "=крови"],
+  ["кофе", "=кофе", "кофеин"],
+  ["тренировки", "трениров", "спорт", "зарядк", "упражнен"],
+  ["иммунитет", "иммун", "простуд", "вирус"],
+  ["печень", "печен", "детокс", "глутатион"],
+];
+// Популярные темы и «Попробуй другие темы»: показываем только те, по которым СЕЙЧАС есть результаты.
+const SEARCH_POPULAR = ["сон", "железо", "щитовидка", "отёки", "магний", "кортизол", "перименопауза",
+  "тазовое дно", "отношения", "кишечник", "кожа", "энергия", "тревога", "белок"];
+const SEARCH_STOP = new Set(["и", "в", "во", "на", "для", "при", "про", "как", "что", "с", "со", "о", "об", "от", "по", "не", "или", "у", "к"]);
+const SEARCH_ENDINGS = ["ями", "ами", "ого", "его", "ому", "ему", "ыми", "ими", "ая", "яя", "ое", "ее", "ые", "ие", "ую", "юю",
+  "ой", "ей", "ий", "ый", "ом", "ем", "ам", "ям", "ах", "ях", "ов", "ев", "ою", "а", "я", "ы", "и", "у", "ю", "е", "о", "ь"];
+
+function srchNorm(s) {
+  return String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+}
+function srchWords(s) { const n = srchNorm(s); return n ? n.split(" ") : []; }
+// Грубый стеммер для слов вне словаря: срезаем одно окончание, оставляя хотя бы 4 буквы.
+function srchStem(w) {
+  if (w.length <= 4 || /\d/.test(w)) return w;
+  for (const e of SEARCH_ENDINGS) if (w.endsWith(e) && w.length - e.length >= 4) return w.slice(0, -e.length);
+  return w;
+}
+function srchStemHit(word, stem) {
+  return stem[0] === "=" ? word === stem.slice(1) : word.startsWith(stem);
+}
+// Слово запроса -> тема словаря (или null). Совпадение по стему темы или по её названию.
+function srchTopicOf(tok) {
+  for (const t of SEARCH_TOPICS) {
+    for (let i = 1; i < t.length; i++) {
+      const s = t[i];
+      if (s[0] === "=") { if (tok === s.slice(1)) return t; }
+      else if (tok.startsWith(s) || (tok.length >= 4 && s.startsWith(tok))) return t;
+    }
+  }
+  return null;
+}
+// Расстояние Дамерау-Левенштейна (оптимальное выравнивание строк), для опечаток.
+function srchDist(a, b) {
+  const d = [];
+  for (let i = 0; i <= a.length; i++) { d[i] = [i]; }
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+
+// Готовит записи: у каждой поля words по весам. items: [{ ...любые данные, f: [[текст, вес], ...] }]
+function srchPrepare(items) {
+  const vocab = new Set();
+  for (const it of items) {
+    it._f = it.f.map(([txt, w]) => { const ws = srchWords(txt); ws.forEach((x) => vocab.add(x)); return [ws, w]; });
+  }
+  return { items, vocab: Array.from(vocab) };
+}
+
+// Разбор запроса: [{ stems, label }], плюс fixed - исправленное слово при опечатке.
+function srchParse(q, vocab) {
+  const toks = srchWords(q).filter((w) => !SEARCH_STOP.has(w));
+  const terms = [];
+  let fixed = null;
+  // «витамин d» и подобное: пробуем пару слов целиком как тему
+  for (let i = 0; i < toks.length; i++) {
+    let tok = toks[i];
+    let topic = srchTopicOf(tok);
+    if (tok === "витамин" && toks[i + 1] && srchTopicOf(toks[i + 1]) && /^(d|д|d3|д3|b12|в12|б12)$/.test(toks[i + 1])) continue;
+    // direct - само слово запроса: совпадение им самим поднимаем выше совпадения по синониму темы
+    if (topic) { terms.push({ stems: topic.slice(1), direct: srchStem(tok), label: tok }); continue; }
+    const st = srchStem(tok);
+    const hit = vocab.some((w) => w.startsWith(st));
+    if (hit || st.length < 5) { terms.push({ stems: [st], label: tok }); continue; }
+    // Опечатка: ближайшие слова словаря по началу той же длины (±1)
+    const lim = st.length >= 8 ? 2 : 1;
+    const near = new Set();
+    for (const w of vocab) {
+      for (const L of [st.length - 1, st.length, st.length + 1]) {
+        if (w.length < L) continue;
+        if (srchDist(st, w.slice(0, L)) <= lim) { near.add(w.slice(0, L)); break; }
+      }
+    }
+    if (near.size) {
+      // исправленное слово тоже проверяем по словарю тем: «феритин» -> «ферритин» -> тема «железо»
+      const best = Array.from(near).sort((a, b) => srchDist(st, a) - srchDist(st, b))[0];
+      const t2 = srchTopicOf(best);
+      terms.push({ stems: t2 ? t2.slice(1) : Array.from(near), label: tok });
+      fixed = fixed || best;
+    } else terms.push({ stems: [st], label: tok });
+  }
+  return { terms, fixed };
+}
+
+// Поиск: каждое слово запроса обязано совпасть хотя бы в одном поле. Очки: сумма лучших весов.
+function srchRun(prep, q) {
+  const { terms, fixed } = srchParse(q, prep.vocab);
+  if (!terms.length) return { hits: [], fixed: null };
+  const hits = [];
+  for (const it of prep.items) {
+    let score = 0, ok = true;
+    for (const t of terms) {
+      let best = 0;
+      let direct = false;
+      for (const [ws, w] of it._f) {
+        if (w > best && ws.some((x) => t.stems.some((s) => srchStemHit(x, s)))) best = w;
+        if (t.direct && w >= 2 && ws.some((x) => x.startsWith(t.direct))) direct = true;
+      }
+      if (!best) { ok = false; break; }
+      score += best + (direct ? 0.5 : 0);
+    }
+    if (ok) hits.push({ it, score });
+  }
+  hits.sort((a, b) => b.score - a.score || (a.it.order || 0) - (b.it.order || 0));
+  return { hits, fixed };
+}
+
+
+// ----- экран поиска -----
+// Оглавление приходит из функции search (GET): спринты, дни (название, подзаголовок), PDF, уроки курса.
+// Одно на гостью и подписчицу, тексты дней и расшифровки в нём НЕ лежат. Не ответила - ищем по тому,
+// что уже есть: у подписчицы get-home (все дни), у гостьи снимок витрины (первые дни каждого спринта).
+// Журнал (POST search): итог набора через 1.5 с тишины, Enter или нажатие на тему; повтор того же не пишем.
+// Подписчица ходит по стеку navTo("search"), гостья - по якорю #search (scPushView), как день и касса.
+const SEARCH_URL = SUPABASE_URL + "/functions/v1/search";
+const SEARCH_RECENT_KEY = "irena_search_recent";
+const SEARCH_PAGE = 5;            // строк в группе до «Ещё N»
+// Практики и тренировки статичны (как витрина SC_TOOLS). kw - скрытые слова для поиска по теме.
+// app - ключ MINI_APPS у подписчицы; без него открывается Студия целиком.
+const SEARCH_PRACTICES = [
+  { t: "Глубокий сон", sub: "ночная медитация, 15 мин", app: "sleep", kw: "сон засыпание" },
+  { t: "Глубокое расслабление", sub: "дневная медитация, 15 мин", app: "meditation", kw: "расслабление стресс" },
+  { t: "Внутреннее спокойствие", sub: "медитация от тревожности, 19 мин", app: "anxiety", kw: "тревога стресс" },
+  { t: "Медитация «Один день»", sub: "ценность момента, 25 мин", app: "oneday", kw: "медитация" },
+  { t: "Дыхание 4·7·8", sub: "на сон и при тревоге", kw: "дыхание сон тревога" },
+  { t: "Дыхание 4·4·6", sub: "для дня и фокуса", app: "breathing446", kw: "дыхание стресс тревога" },
+  { t: "Медитация стройности", sub: "медитация, 17 мин", kw: "вес стройность" },
+  { t: "Идеальная реальность", sub: "визуализация, 25 мин", kw: "медитация" },
+  { t: "Горит внутри", sub: "активная медитация, 16 мин", kw: "энергия медитация" },
+  { t: "Детская медитация", sub: "для детей 7-12 лет, 20 мин", kw: "дети медитация" },
+  { t: "Митохондрии", sub: "медитация для детей 7-12 лет, 23 мин", kw: "дети энергия митохондрии" },
+  { t: "Медитация счастливых отношений", sub: "медитация", kw: "отношения" },
+  { t: "Настройка на день", sub: "медитация", kw: "утро медитация" },
+  { t: "Отпускание контроля", sub: "медитация", kw: "контроль тревога" },
+  { t: "Медитация чувственности", sub: "медитация", kw: "чувственность отношения" },
+];
+const SEARCH_TRAININGS = [
+  { t: "Женское тело", sub: "7 тренировок: плоский живот и тазовое дно", app: "workout", kw: "живот диастаз тазовое дно тренировка" },
+  { t: "Биохакинг ягодиц", sub: "10 тренировок и 20 разборов техники", app: "glutes", kw: "ягодицы тренировка" },
+];
+const SEARCH_GROUPS = [
+  ["sprint", "Спринт"], ["day", "Дни спринтов"], ["episodes", "Отдельные выпуски"], ["handbook", "Справочники"],
+  ["practice", "Медитации и дыхание"], ["training", "Тренировки"], ["course", "Курс «Игра в долгую»"], ["pdf", "PDF"],
+];
+let srchIndex = null;             // ответ функции на сессию
+let srchIndexP = null;
+let srchPrepKey = "";             // для кого собраны записи: "g" гостья / "m" подписчица, + есть ли оглавление
+let srchPrep = null;
+let srchQuery = "";
+let srchMore = {};                // раскрытые группы
+let srchLogTimer = null;
+let srchLastLogged = "";
+let srchLastCount = 0;
+
+function srchGuest() { return !homeData; }
+
+async function srchLoadIndex() {
+  if (srchIndex) return srchIndex;
+  if (!srchIndexP) {
+    srchIndexP = (async () => {
+      const r = await sbFetch(SEARCH_URL, { method: "GET" }, { retry: true });
+      if (r.state === "ok" && r.data && r.data.ok) srchIndex = r.data;
+      srchIndexP = null;
+      return srchIndex;
+    })();
+  }
+  return srchIndexP;
+}
+
+// Записи для поиска. Поле f: [текст, вес]; вес 3 - название, 2 - подзаголовок, 1 - скрытые слова.
+function srchBuild() {
+  const guest = srchGuest();
+  const key = (guest ? "g" : "m") + (srchIndex ? "1" : "0");
+  if (srchPrep && srchPrepKey === key) return srchPrep;
+  const items = [];
+  let order = 0;
+  const sprintsById = {};
+  if (srchIndex) {
+    for (const s of srchIndex.sprints || []) sprintsById[s.id] = { id: s.id, title: s.t, cover_slug: s.c, kind: s.k };
+    for (const s of Object.values(sprintsById)) {
+      if (s.kind === "sprint") items.push({ type: "sprint", id: s.id, title: s.title, sp: s, order: order++, f: [[s.title, 3]] });
+    }
+    for (const d of srchIndex.days || []) {
+      const sp = sprintsById[d.s]; if (!sp) continue;
+      const type = sp.kind === "episodes" ? "episodes" : sp.kind === "handbook" ? "handbook" : "day";
+      items.push({ type, id: d.id, n: d.n, title: d.t, sub: d.st, free: d.f, audio: d.a, sp, order: order++, f: [[d.t, 3], [d.st, 2]] });
+    }
+    for (const p of srchIndex.pdfs || []) {
+      const d = (srchIndex.days || []).find((x) => x.id === p.d);
+      const sp = d && sprintsById[d.s];
+      items.push({ type: "pdf", id: p.d, title: p.t, sp, free: !!(d && d.f), order: order++, f: [[p.t, 3]] });
+    }
+    for (const t of srchIndex.course || []) items.push({ type: "course", title: t, order: order++, f: [[t, 3]] });
+  } else if (!guest) {
+    for (const s of homeSprints(homeData)) {
+      const sp = { id: s.id, title: s.title, cover_slug: s.cover_slug, kind: s.kind || "sprint" };
+      if (sp.kind === "sprint") items.push({ type: "sprint", id: s.id, title: s.title, sp, order: order++, f: [[s.title, 3]] });
+      const type = sp.kind === "episodes" ? "episodes" : sp.kind === "handbook" ? "handbook" : "day";
+      for (const d of s.days || []) items.push({ type, id: d.id, n: d.day_number, title: d.title || "", sub: d.subtitle || "", sp, order: order++, f: [[d.title, 3], [d.subtitle, 2]] });
+    }
+  } else {
+    for (const s of scSprints()) {
+      const sp = { id: s.id, title: s.title, cover_slug: s.cover_slug, kind: "sprint" };
+      items.push({ type: "sprint", id: s.id, title: s.title, sp, order: order++, f: [[s.title, 3]] });
+      const free = new Set((s.free_days || []).map((x) => x.day_number));
+      for (const d of s.days_preview || []) {
+        const fd = (s.free_days || []).find((x) => x.day_number === d.day_number);
+        items.push({ type: "day", id: fd ? fd.id : null, n: d.day_number, title: d.title || "", sub: "", sp, free: free.has(d.day_number), order: order++, f: [[d.title, 3]] });
+      }
+    }
+  }
+  SEARCH_PRACTICES.forEach((p) => items.push({ type: "practice", title: p.t, sub: p.sub, app: p.app, order: order++, f: [[p.t, 3], [p.sub, 2], [p.kw, 1]] }));
+  SEARCH_TRAININGS.forEach((p) => items.push({ type: "training", title: p.t, sub: p.sub, app: p.app, order: order++, f: [[p.t, 3], [p.sub, 2], [p.kw, 1]] }));
+  srchPrep = srchPrepare(items);
+  srchPrepKey = key;
+  return srchPrep;
+}
+
+// Недавние запросы: localStorage может быть недоступен (приватный режим, переполнение) - тогда без них.
+function srchRecent() {
+  try { const a = JSON.parse(localStorage.getItem(SEARCH_RECENT_KEY) || "[]"); return Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(0, 5) : []; }
+  catch (e) { return []; }
+}
+function srchRemember(q) {
+  try {
+    const a = [q].concat(srchRecent().filter((x) => x !== q)).slice(0, 5);
+    localStorage.setItem(SEARCH_RECENT_KEY, JSON.stringify(a));
+  } catch (e) {}
+}
+
+function srchLog(q, n) {
+  q = srchNorm(q).slice(0, 100);
+  if (q.length < 2 || q === srchLastLogged) return;
+  srchLastLogged = q;
+  if (n > 0) srchRemember(q);
+  try {
+    fetch(routeUrl(SEARCH_URL), {
+      method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ q, n, g: srchGuest() }),
+    }).catch(() => {});
+  } catch (e) {}
+}
+function srchLogSoon() {
+  clearTimeout(srchLogTimer);
+  const q = srchQuery, n = srchLastCount;
+  srchLogTimer = setTimeout(() => srchLog(q, n), 1500);
+}
+function srchLogNow() {
+  clearTimeout(srchLogTimer);
+  srchLog(srchQuery, srchLastCount);
+}
+
+// Темы-подсказки: только те, по которым прямо сейчас есть результаты.
+function srchLiveTopics(list, skip) {
+  const prep = srchBuild();
+  return list.filter((t) => t !== skip && srchRun(prep, t).hits.length > 0);
+}
+
+function srchChips(words) {
+  return '<div class="srch-chips">' + words.map((w) =>
+    '<button type="button" class="srch-chip" data-srch-q="' + escapeHtml(w) + '">' + escapeHtml(w) + "</button>").join("") + "</div>";
+}
+
+function srchIcon(it, done) {
+  if (srchGuest() && !it.free && it.type !== "sprint") return '<i class="ti ti-lock"></i>';
+  if (done) return '<i class="ti ti-check"></i>';
+  if (it.type === "pdf") return '<i class="ti ti-file-type-pdf"></i>';
+  if (it.type === "practice") return '<i class="ti ti-moon"></i>';
+  if (it.type === "training") return '<i class="ti ti-barbell"></i>';
+  if (it.type === "course") return '<i class="ti ti-player-play"></i>';
+  if (it.type === "handbook") return '<i class="ti ti-books"></i>';
+  return '<i class="ti ti-headphones"></i>';
+}
+
+// Подсветка совпавших слов в строке (по тем же стемам, что искали).
+function srchMark(text, terms) {
+  const src = String(text || "");
+  return src.split(/(\s+)/).map((w) => {
+    const n = srchNorm(w);
+    const hit = n && n.split(" ").some((x) => terms.some((t) => t.stems.some((s) => srchStemHit(x, s))));
+    return hit ? "<mark>" + escapeHtml(w) + "</mark>" : escapeHtml(w);
+  }).join("");
+}
+
+function srchKicker(it) {
+  if (it.type === "practice") return "Расслабление";
+  if (it.type === "training") return "Тренировки";
+  if (it.type === "course") return "Игра в долгую";
+  if (it.type === "pdf") return it.sp ? it.sp.title : "PDF";
+  const sp = it.sp ? (it.sp.kind === "handbook" ? it.sp.title.replace(/^Справочник:\s*/i, "Справочник · ") : it.sp.title) : "";
+  if (it.type === "handbook") return sp;
+  if (it.type === "episodes") return sp + (it.n ? " · выпуск " + it.n : "");
+  return sp + (it.n != null ? " · день " + it.n : "");
+}
+
+function srchRender() {
+  const box = document.getElementById("srch-body");
+  if (!box) return;
+  const q = srchQuery.trim();
+  const clr = document.getElementById("srch-clear"); if (clr) clr.hidden = !q;
+  if (srchNorm(q).length < 2) {
+    srchLastCount = 0;
+    const recent = srchRecent();
+    box.innerHTML =
+      '<div class="srch-h">Популярные темы</div>' + srchChips(srchLiveTopics(SEARCH_POPULAR)) +
+      (recent.length ? '<div class="srch-h">Ты недавно искала</div>' + srchChips(recent) : "") +
+      '<p class="srch-note">Ищем по названиям спринтов, выпусков, справочников, PDF, медитаций и уроков курса «Игра в долгую».</p>';
+    return;
+  }
+  const prep = srchBuild();
+  const { hits, fixed } = srchRun(prep, q);
+  const terms = srchParse(q, prep.vocab).terms;
+  srchLastCount = hits.length;
+  if (!hits.length) {
+    const g = srchGuest();
+    box.innerHTML =
+      '<div class="srch-empty"><div class="srch-empty-ic"><i class="ti ti-search"></i></div>' +
+      "<h2>Пока ничего не нашлось</h2>" +
+      "<p>По «" + escapeHtml(q) + "» в названиях выпусков пока ничего нет. Мы видим, что ищут, и подскажем Ирене эту тему.</p></div>" +
+      '<div class="srch-cta" id="srch-pod" role="button">' +
+      '<img src="icons/podruzhka-card.png?v=1" alt="" width="48" height="48">' +
+      "<div><b>Спросить ИИ-подружку</b><span>" + (g ? "в подписке · подскажет, с чего начать" : "она подскажет, с чего начать") + "</span></div>" +
+      '<i class="ti ' + (g ? "ti-lock" : "ti-chevron-right") + '"></i></div>' +
+      '<div class="srch-h">Попробуй другие темы</div>' + srchChips(srchLiveTopics(SEARCH_POPULAR).slice(0, 6));
+    return;
+  }
+  const completed = new Set((homeData && homeData.progress && homeData.progress.completed_day_ids) || []);
+  const by = {};
+  hits.forEach((h) => { (by[h.it.type] = by[h.it.type] || []).push(h.it); });
+  const parts = [];
+  const groups = SEARCH_GROUPS.filter(([k]) => by[k]);
+  parts.push('<div class="srch-count">Нашлось ' + hits.length + (fixed ? " · показываем «" + escapeHtml(fixed) + "»" : "") + "</div>");
+  for (const [k, label] of groups) {
+    const list = by[k];
+    const shown = srchMore[k] ? list : list.slice(0, SEARCH_PAGE);
+    parts.push('<div class="srch-h">' + label + "</div>");
+    for (const it of shown) {
+      const idx = prep.items.indexOf(it);
+      if (k === "sprint") {
+        const total = (srchIndex ? (srchIndex.days || []).filter((d) => d.s === it.id).length : 0);
+        const doneN = srchIndex && !srchGuest() ? (srchIndex.days || []).filter((d) => d.s === it.id && completed.has(d.id)).length : 0;
+        parts.push('<div class="srch-sprint" data-srch-i="' + idx + '" role="button">' +
+          '<div class="srch-cov" data-cover="' + escapeHtml(it.sp.cover_slug || "") + '"' +
+          (it.sp.cover_slug ? ' style="background-image:url(\'covers/' + encodeURIComponent(it.sp.cover_slug) + '-poster.webp\')"' : "") + "></div>" +
+          "<div><b>" + srchMark(it.title, terms) + "</b><span>" +
+          (total ? total + " " + srchPlural(total, "день", "дня", "дней") + (doneN ? " · пройдено " + doneN : "") : (srchGuest() ? "в подписке" : "")) +
+          "</span></div>" + '<i class="ti ' + (srchGuest() ? "ti-lock" : "ti-chevron-right") + '"></i></div>');
+        continue;
+      }
+      const done = it.id && completed.has(it.id) && (k === "day" || k === "episodes" || k === "handbook");
+      parts.push('<div class="sprint-day srch-row' + (done ? " done-day" : "") + '" data-srch-i="' + idx + '" role="button">' +
+        '<div class="sprint-day-ic">' + srchIcon(it, done) + "</div>" +
+        '<div class="sprint-day-main"><div class="sprint-day-num">' + escapeHtml(srchKicker(it)) + "</div>" +
+        '<div class="sprint-day-title">' + srchMark(dayShortTitle(it.title), terms) + "</div>" +
+        (it.sub ? '<div class="sprint-day-sub">' + srchMark(it.sub, terms) + "</div>" : "") + "</div></div>");
+    }
+    if (!srchMore[k] && list.length > SEARCH_PAGE) {
+      const rest = list.length - SEARCH_PAGE;
+      parts.push('<button type="button" class="srch-more" data-srch-more="' + k + '">Ещё ' + rest + " ›</button>");
+    }
+  }
+  box.innerHTML = parts.join("");
+}
+
+function srchPlural(n, one, few, many) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return many;
+  if (b > 1 && b < 5) return few;
+  if (b === 1) return one;
+  return many;
+}
+
+// Открыть экран. fromHistory - пришли «назад» браузером (у гостьи), кадр истории не ставим.
+function openSearch(fromHistory) {
+  const guest = srchGuest();
+  if (guest) {
+    if (!fromHistory) scPushView("search");
+    // Прячем всё, откуда гостья могла прийти «назад» браузером: день, касса, урок (как showShowcase).
+    hidePayFlowExtra();
+    els.viewHome.hidden = true;
+    els.viewCheckout.hidden = true;
+    if (els.viewLavaReturn) els.viewLavaReturn.hidden = true;
+    els.viewPassword.hidden = true;
+    els.viewAccess.hidden = true;
+    const vday = document.getElementById("view-day"); if (vday) vday.hidden = true;
+    hideEntryViews();
+    const sheet = document.getElementById("lock-sheet"); if (sheet) sheet.hidden = true;
+  } else {
+    hideContentViews();
+  }
+  const v = document.getElementById("view-search");
+  if (v) v.hidden = false;
+  const inp = document.getElementById("srch-input");
+  if (inp && inp.value !== srchQuery) inp.value = srchQuery;
+  srchRender();
+  window.scrollTo(0, 0);
+  // Свежий заход (не «назад» из выпуска): поле в фокус, клавиатура сразу.
+  if (!fromHistory && inp && !srchQuery) { try { inp.focus(); } catch (e) {} }
+  srchLoadIndex().then(() => { if (v && !v.hidden) srchRender(); });
+}
+function hideSearchView() { const v = document.getElementById("view-search"); if (v) v.hidden = true; }
+
+// Нажатие на результат.
+function srchOpen(it, el) {
+  srchLogNow();
+  const guest = srchGuest();
+  if (!guest) {
+    if (it.type === "sprint") { navTo("sprint", it.id); return; }
+    if (it.type === "practice" || it.type === "training") { openMiniApp(it.app || "relax", el, { ret: "https://app.irenabio.com/" }); return; }
+    if (it.type === "course") { openMiniApp("dolgaya", el); return; }
+    if (it.id) navTo("day", it.id);
+    return;
+  }
+  // Гостья: бесплатное открываем, остальное - та же шторка с замком, что на витрине, из неё касса.
+  if (it.free && it.id) { openFreeDay(it.id); return; }
+  if (it.type === "course") { openUrok(); return; }
+  if (it.type === "practice" || it.type === "training") {
+    const t = SC_TOOLS.find((x) => x.key === (it.type === "practice" ? "relax" : "trainings"));
+    if (t) { openLockSheet("tool", t); return; }
+  }
+  if (it.type === "handbook" || (it.sp && it.sp.kind === "handbook")) { openLockSheet("handbook"); return; }
+  const s = it.sp && scSprints().find((x) => x.id === it.sp.id);
+  if (s) { openLockSheet("sprint", s); return; }
+  scGoCheckout("search");   // «Отдельные выпуски»: своей шторки у гостьи нет, сразу касса
+}
+
+(function wireSearch() {
+  const go = (e) => { if (e.target.closest("[data-srch-open]")) { e.preventDefault(); if (homeData) navTo("search"); else openSearch(); } };
+  const home = document.getElementById("view-home"); if (home) home.addEventListener("click", go);
+  const sc = document.getElementById("view-showcase"); if (sc) sc.addEventListener("click", go, true);
+  const v = document.getElementById("view-search");
+  if (!v) return;
+  const inp = document.getElementById("srch-input");
+  if (inp) {
+    inp.addEventListener("input", () => { srchQuery = inp.value.slice(0, 100); srchMore = {}; srchRender(); srchLogSoon(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); srchLogNow(); try { inp.blur(); } catch (x) {} } });
+  }
+  v.addEventListener("click", (e) => {
+    if (e.target.closest("#srch-back")) {
+      srchLogNow();
+      if (homeData) { navBack(); return; }
+      if (location.hash === "#search") { history.back(); return; }
+      hideSearchView(); showShowcase(); return;
+    }
+    if (e.target.closest("#srch-clear")) { srchQuery = ""; srchMore = {}; if (inp) { inp.value = ""; try { inp.focus(); } catch (x) {} } srchRender(); return; }
+    const chip = e.target.closest("[data-srch-q]");
+    if (chip) { srchQuery = chip.getAttribute("data-srch-q"); if (inp) inp.value = srchQuery; srchMore = {}; srchRender(); srchLogNow(); return; }
+    const more = e.target.closest("[data-srch-more]");
+    if (more) { srchMore[more.getAttribute("data-srch-more")] = true; srchRender(); return; }
+    if (e.target.closest("#srch-pod")) {
+      srchLogNow();
+      if (homeData) openMiniApp("podruzhka", e.target.closest("#srch-pod")); else openLockSheet("podruzhka");
+      return;
+    }
+    const row = e.target.closest("[data-srch-i]");
+    if (row) {
+      const prep = srchBuild();
+      const it = prep.items[Number(row.getAttribute("data-srch-i"))];
+      if (it) srchOpen(it, row);
+    }
+  });
+})();
+
 const NAV_VIEWS = {
+  search:  function () { openSearch(); },   // поиск (04.12.2026), назад из выпуска - к тем же результатам
   handbook: function () { openHandbook("handbook"); },
   exercises: function () { openHandbook("exercises"); },
   sprints: function () { openSprints(); },

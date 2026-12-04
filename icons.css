@@ -15,13 +15,16 @@
 .ti-file-type-pdf:before{content:"\fb10"}
 .ti-flame:before{content:"\ec2c"}
 .ti-flower:before{content:"\eff6"}
+.ti-headphones:before{content:"\eabd"}
 .ti-heartbeat:before{content:"\ef92"}
 .ti-help-circle:before{content:"\f91d"}
 .ti-lock:before{content:"\eae2"}
 .ti-logout:before{content:"\eba8"}
 .ti-menu-2:before{content:"\ec42"}
+.ti-moon:before{content:"\eaf8"}
 .ti-pin:before{content:"\ec9c"}
 .ti-player-pause:before{content:"\ed45"}
 .ti-player-play:before{content:"\ed46"}
 .ti-player-play-filled:before{content:"\f691"}
+.ti-search:before{content:"\eb1c"}
 .ti-x:before{content:"\eb55"}
