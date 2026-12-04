@@ -1346,6 +1346,18 @@ function payRegion() {
 // стране женщины (карта ether.fi из Европы, банк в Пуэрто-Рико).
 const EU_BLOCKED_NOTE = "Эту карту выпустил банк из страны, с которой этот способ оплаты не работает. Оплати по-другому:";
 const EU_TRIBUTE_LABEL = "Оплатить картой через другой сервис";
+// Заголовок кассы (04.12.2026): в отсрочке (status grace) она не «открывает» приложение, а продлевает
+// подписку. Признак берётся из web-subscription (экран подписки, loadKeptPrice) и из ?renew=1 в grace.
+// Гостья и обычная покупательница видят прежнее «Открой всё приложение».
+let coSubGrace = false;
+function coTitleText(fail) {
+  return fail ? "Оплата не прошла" : coSubGrace ? "Продли подписку" : "Открой всё приложение";
+}
+function setCoSubGrace(on) {
+  coSubGrace = !!on;
+  const view = els.viewCheckout, title = document.getElementById("co-title");
+  if (title && view && !view.hidden) title.textContent = coTitleText(view.classList.contains("co-fail"));
+}
 function applyCountryPay() {
   const region = payRegion();
   const rubFirst = region !== "";
@@ -1372,7 +1384,7 @@ function applyCountryPay() {
   if (fail && !wasFail) { showFormError(""); coEmailEdit = false; }   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
   const title = document.getElementById("co-title");
-  if (title) title.textContent = fail ? "Оплата не прошла" : "Открой всё приложение";
+  if (title) title.textContent = coTitleText(!!fail);
   const back = document.getElementById("checkout-back");
   if (back) back.hidden = fail ? false : !checkoutBackTo;   // в состоянии неудачи «Назад» ведёт на обычную кассу
   coFillFailEmail(fail);
@@ -2444,6 +2456,7 @@ async function loadKeptPrice() {
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token } }, { retry: true });
     const sub = r.state === "ok" && r.data && r.data.ok ? r.data.subscription : null;
     setKeptPrice(sub && sub.kept_price);
+    setCoSubGrace(sub && sub.status === "grace");
     if (els.viewCheckout && !els.viewCheckout.hidden) checkoutFillPrice();
   } catch (e) {}
 }
@@ -2471,6 +2484,7 @@ function lockCheckoutEmail(email) {
 async function sessionExit(target) {
   try { if (sb) await sb.auth.signOut(); } catch (e) {}
   setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
+  setCoSubGrace(false);
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
   lockCheckoutEmail(null);
   if (target === "login") showLogin(); else showStart();
@@ -3089,6 +3103,7 @@ function rowsHtml(rows) {
 
 function renderSubscription(sub) {
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
+  setCoSubGrace(sub.status === "grace");
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
   const untilWords = fmtDayMonth(sub.valid_until); // в текст, словами
   const untilFull = fmtDayMonthYear(sub.valid_until);
@@ -5546,7 +5561,7 @@ async function routeHomeOrCheckout(opts) {
     // заходе снова показывает "Оплата прошла, задайте пароль" залогиненной женщине.
     if (home.access) {
       stripPaidParams(); renderHome(home);
-      if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; showCheckout(); return; }
+      if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; setCoSubGrace(true); showCheckout(); return; }
       renewIntent = false;
       openReturnDay(); return;
     }
