@@ -3495,8 +3495,10 @@ const DAY_LINK_ROUTES = {
   day:    (el) => openDayLink(el),
   sprint: (el) => openDayLink(el),
 };
-function openDayLink(el) {
-  const m = (el.getAttribute("href") || "").slice(DAY_LINK_PREFIX.length).match(/^(day|sprint)\/([\w-]+)(?:\/(\d+))?/);
+function openDayLink(el) { openDayPath((el.getAttribute("href") || "").slice(DAY_LINK_PREFIX.length)); }
+// path - «day/<cover_slug>/<N>» или «sprint/<cover_slug>»: из метки в тексте дня и из адреса (DEEP_LINK).
+function openDayPath(path) {
+  const m = String(path || "").match(/^(day|sprint)\/([\w-]+)(?:\/(\d+))?/);
   if (!m) return;
   const sprint = homeSprints(homeData).find((s) => s.cover_slug === m[2]);
   if (!sprint) return;
@@ -3512,6 +3514,106 @@ document.addEventListener("click", (e) => {
   if (!go) return;   // незнакомая метка - пусть работает как обычная ссылка
   e.preventDefault();
   go(a);
+});
+
+// ===================== ПРЯМЫЕ ССЫЛКИ НА РАЗДЕЛЫ (06.12.2026) =====================
+// Адрес app.irenabio.com/#/day/<uuid>, #/day/<cover_slug>/<N>, #/sprint/<cover_slug>, #/relax,
+// #/podruzhka, #/sprints. Раньше такой адрес открывал дом: метки ловил только клик в тексте дня.
+// Якорь снимаем сразу при загрузке (перезагрузка и «назад» раздел заново не откроют), а цель
+// держим до входа: в памяти и в localStorage на DEEP_LINK_TTL_MS (письмо «пароль» открывает
+// новую вкладку). Подписчица идёт туда же, куда ведёт тап на доме (navTo / openMiniApp с плитки),
+// гостья - туда же, куда её тап на витрине (замок, бесплатный день, полка).
+const DEEP_LINK_KEY = "irenabio_deeplink";
+const DEEP_LINK_TTL_MS = 60 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function parseDeepLink(hash) {
+  const m = /^#\/(relax|podruzhka|sprints|day|sprint)(?:\/([\w-]+)(?:\/(\d+))?)?\/?$/.exec(hash || "");
+  if (!m) return null;
+  const key = m[1], a = m[2], n = m[3];
+  if (key === "day" || key === "sprint") {
+    if (!a) return null;
+    if (key === "day" && UUID_RE.test(a)) return { key: "day", id: a.toLowerCase() };
+    return { key: key, path: key + "/" + a + (n ? "/" + n : "") };
+  }
+  return a ? null : { key: key };
+}
+let deepLinkPending = null;
+function takeDeepLinkFromHash() {
+  const h = location.hash;
+  const dl = parseDeepLink(h);
+  if (!dl) return null;
+  try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {}
+  try { localStorage.setItem(DEEP_LINK_KEY, JSON.stringify({ h: h, t: Date.now() })); } catch (e) {}
+  deepLinkPending = dl;
+  return dl;
+}
+// Цель после входа: забирается один раз (дальше обычный дом).
+function takePendingDeepLink() {
+  let dl = deepLinkPending;
+  deepLinkPending = null;
+  try {
+    if (!dl) {
+      const s = JSON.parse(localStorage.getItem(DEEP_LINK_KEY) || "null");
+      if (s && Date.now() - Number(s.t) < DEEP_LINK_TTL_MS) dl = parseDeepLink(s.h);
+    }
+    localStorage.removeItem(DEEP_LINK_KEY);
+  } catch (e) {}
+  return dl;
+}
+// Подписчица (дом уже нарисован, homeData есть). «Назад» из дня и спринтов - navBack -> дом.
+function openDeepLink(dl) {
+  if (dl.key === "day" && dl.id) { navTo("day", dl.id); return; }
+  if (dl.path) { openDayPath(dl.path); return; }
+  if (dl.key === "sprints") { navTo("sprints"); return; }
+  const tile = document.querySelector('#view-home [data-app="' + dl.key + '"]');
+  if (tile) openMiniApp(dl.key, tile);   // как тап по плитке: токен, уход в мини-апп
+}
+// Гостья без входа. shown - промис showShowcase (снимок нарисован, живой ответ ещё идёт).
+async function openDeepLinkGuest(dl, shown) {
+  const stillOnShowcase = () => { const v = document.getElementById("view-showcase"); return v && !v.hidden; };
+  if (dl.key === "podruzhka") { openLockSheet("podruzhka"); return; }
+  if (dl.key === "relax") { const t = SC_TOOLS.find((x) => x.key === "relax"); if (t) openLockSheet("tool", t); return; }
+  if (dl.key === "sprints") {
+    const shelf = document.getElementById("sc-shelf");
+    if (shelf && !shelf.children.length) await shown;
+    if (shelf && stillOnShowcase()) shelf.scrollIntoView({ block: "start" });
+    return;
+  }
+  if (!scSprints().length) await shown;
+  if (!stillOnShowcase()) return;
+  if (dl.path) {
+    const m = dl.path.match(/^(day|sprint)\/([\w-]+)(?:\/(\d+))?/);
+    const s = scSprints().find((x) => x.cover_slug === m[2]);
+    if (!s) return;
+    const f = m[1] === "day" && m[3] ? findFreeDayId({ slug: m[2], n: Number(m[3]) }) : null;
+    if (f) openFreeDay(f); else openLockSheet("sprint", s);
+    return;
+  }
+  // День по id: бесплатный открываем, закрытый - шторка его программы. Программу дня знает
+  // только индекс поиска (get-public отдаёт лишь бесплатные дни).
+  if (scSprints().some((s) => (s.free_days || []).some((f) => f.id === dl.id))) { openFreeDay(dl.id); return; }
+  const idx = await srchLoadIndex();
+  if (!stillOnShowcase()) return;
+  const d = idx && (idx.days || []).find((x) => x.id === dl.id);
+  if (!d) return;
+  if (d.f) { openFreeDay(dl.id); return; }
+  const sp = (idx.sprints || []).find((x) => x.id === d.s);
+  if (sp && sp.k === "handbook") { openLockSheet("handbook"); return; }
+  const s = scSprints().find((x) => x.id === d.s);
+  if (s) openLockSheet("sprint", s);
+}
+const DEEP_LINK_START = takeDeepLinkFromHash();
+// Якорь поменяли в уже открытой вкладке (вставили адрес с тем же доменом). Слушатель стоит
+// выше scRouteByHash, а scHashSelf глушит его разбор: якорь мы сами сняли, витрину не перерисовываем.
+window.addEventListener("hashchange", () => {
+  const dl = takeDeepLinkFromHash();
+  if (!dl) return;
+  scHashSelf = true;
+  setTimeout(() => { scHashSelf = false; }, 0);
+  if (homeData) { takePendingDeepLink(); openDeepLink(dl); return; }
+  if (sb && hasStoredSession()) return;   // вход идёт: цель заберёт routeHomeOrCheckout
+  hideContentViews();
+  openDeepLinkGuest(dl, showShowcase());
 });
 
 // ===================== ЭКРАНЫ СТАРТ / ВХОД =====================
@@ -5565,7 +5667,9 @@ async function routeHomeOrCheckout(opts) {
       stripPaidParams(); renderHome(home);
       if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; setCoSubGrace(true); showCheckout(); return; }
       renewIntent = false;
-      openReturnDay(); return;
+      const dl = takePendingDeepLink();   // прямая ссылка на раздел (#/day/..., #/relax...), в т.ч. после входа
+      if (dl) openDeepLink(dl); else openReturnDay();
+      return;
     }
     noAccess(home.reason);       // сервер ответил и сказал: доступа нет
     return;
@@ -7462,6 +7566,7 @@ if (window.__irenaResetToken) {
     openUrok();
   }
   else if (FREE_LINK) openFreeLink(FREE_LINK);
+  else if (DEEP_LINK_START) openDeepLinkGuest(DEEP_LINK_START, showShowcase());   // #/relax и др.: как тап гостьи
   else scOpenGoal(scTakeGoal(), showShowcase());
 } else {
   routeHomeOrCheckout();                           // дом / чекаут / (stash -> экран ожидания)
