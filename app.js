@@ -1774,7 +1774,17 @@ function fillPwOrder(order) {
   }
 }
 
+// Ручная выдача и подарок (06.12.2026): заказ manual_<hex> создаёт admin-grant, денег не было.
+// Экран пароля там нейтральный: «Доступ открыт», без слова «оплата», и цели purchase в Метрику нет.
+function isGrantOrder(order) { return /^manual_/.test(String(order || "")); }
+function setPwTitles(order) {
+  const g = isGrantOrder(order);
+  const h = document.getElementById("pw-success-title"); if (h) h.textContent = g ? "Доступ открыт" : "Оплата прошла";
+  if (els.pwLoading) els.pwLoading.textContent = g ? "Проверяем ссылку..." : "Проверяем оплату...";
+}
+
 async function enterPaymentReturn(order) {
+  setPwTitles(order);
   track("paid_return", order, true);
   formBack(els.pwForm);
   state.order = order;
@@ -1897,6 +1907,7 @@ function leavePaymentReturn() {
 
 // Экран пароля с уже известным email (resolve уже прошёл в опросе экрана 4 / onPaidCheck).
 function showPasswordForm(order, email, isLava) {
+  setPwTitles(order);
   clearPayTry();   // сюда приходят только с подтверждённой оплатой
   formBack(els.pwForm);
   state.order = order;
@@ -2032,6 +2043,7 @@ async function attachAndVerify(accessToken) {
 function ymPurchase(order) {
   const id = window.YM_COUNTER;
   if (!id || !window.ym || !order) return;
+  if (isGrantOrder(order)) return;   // ручная выдача и подарок - не покупка
   try {
     const seen = JSON.parse(localStorage.getItem("irenabio_ym_purchase") || "[]");
     if (seen.includes(order)) return;
