@@ -1281,6 +1281,15 @@ body.sc-open.has-mini { padding-bottom: calc(var(--sc-bar-h, 76px) + 80px + env(
 .about-list li { position: relative; padding-left: 18px; }
 .about-list li::before { content: "•"; position: absolute; left: 4px; top: 0; color: var(--accent-deep); }
 .sprint-about { font-size: 14px; line-height: 1.5; color: var(--muted); padding: 20px 0 8px; }
+/* Вводные выпуски под описанием спринта без дней (08.12.2026, SPRINT_INTRO). */
+.sprint-intro { font-size: 14px; line-height: 1.5; color: var(--muted); padding: 4px 0 8px; display: flex; flex-direction: column; gap: 10px; }
+.sprint-intro p { margin: 0; }
+.sprint-intro-title { font-size: 12px; font-weight: 700; letter-spacing: 1.2px; color: var(--text); margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.sprint-intro-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.sprint-intro-list li { display: flex; gap: 10px; }
+.sprint-intro-n { flex: 0 0 auto; }
+.sprint-intro-list a { color: var(--accent-deep); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.sprint-intro-list em { display: block; font-style: italic; margin-top: 2px; }
 .lock-days { display: flex; flex-direction: column; }
 .lock-day { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); font-size: 14px; color: var(--text); }
 .lock-day i.n { font-style: normal; width: 26px; font-size: 12px; font-weight: 700; color: var(--muted); flex: 0 0 auto; }

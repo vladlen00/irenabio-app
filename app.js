@@ -3813,6 +3813,46 @@ function scStartLabel(s) {
   const d = scDateRu(s.starts_at);
   return d ? "старт " + d : "";
 }
+// Вводные выпуски к спринту (08.12.2026): текст закрепа Ирены слово в слово, ссылки на посты
+// канала заменены ссылками на те же дни сайта (659 heroine 2, 674 heroine 10, 692 men-needs 1,
+// 694 men-needs 2, 642 relationships 21). Экран спринта без дней, под SPRINT_ABOUT; уходит вместе
+// с ним, когда выйдет день 1.
+const SPRINT_INTRO = {
+  podarki: {
+    title: "🎧 ВВОДНЫЕ ВЫПУСКИ К МАРАФОНУ «ИСКУССТВО ПОЛУЧАТЬ ПОДАРКИ»",
+    lead: [
+      "Новогодний марафон стартует 10 декабря 🎁 До старта послушайте несколько выпусков из прошлых тем. " +
+        "С ними вы поймёте, почему одним женщинам мужчина хочет дарить, а другим нет ✨",
+      "Слушайте по порядку, можно по 1-2 в день 👇",
+    ],
+    items: [
+      { n: "1️⃣", path: "day/heroine/2", title: "Чем больше даю, тем меньше ценит",
+        sub: "Почему мужчина больше ценит ту, в которую вкладывается сам" },
+      { n: "2️⃣", path: "day/heroine/10", title: "Наша роль: Девочка",
+        sub: "Почему мужчине хочется стараться для той, кто умеет радоваться и принимать" },
+      { n: "3️⃣", path: "day/men-needs/1", title: "Сытый, но голодный",
+        sub: "Что на самом деле нужно мужчине, чтобы он хотел делать для нас больше" },
+      { n: "4️⃣", path: "day/men-needs/2", title: "За что нельзя хвалить мужчину",
+        sub: "Как хвалить его, чтобы похвала попадала прямо в цель 🎯 Это тоже важно, чтобы для вас хотели делать БОЛЬШЕ и лучше" },
+      { n: "5️⃣", path: "day/relationships/21", title: "Как говорить о своих желаниях",
+        sub: "Как сказать ему, чего вы хотите, без намёков и обид" },
+    ],
+    outro: [
+      "Успеваете только один?\nНачните с первого 💛",
+      "Все остальные темы открыты для вас на всё время подписки, к ним можно вернуться в любой момент 🤍",
+    ],
+  },
+};
+function introHtml(x) {
+  const p = (t) => "<p>" + t.split("\n").map((l) => escapeHtml(glueShortWords(l))).join("<br>") + "</p>";
+  return '<div class="sprint-intro"><div class="sprint-intro-title">' + escapeHtml(x.title) + "</div>" +
+    x.lead.map(p).join("") +
+    '<ol class="sprint-intro-list">' + x.items.map((it) =>
+      '<li><span class="sprint-intro-n">' + escapeHtml(it.n) + "</span><div>" +
+      '<a href="' + DAY_LINK_PREFIX + it.path + '">' + escapeHtml(glueShortWords(it.title)) + "</a>" +
+      "<em>" + escapeHtml(glueShortWords(it.sub)) + "</em></div></li>").join("") + "</ol>" +
+    x.outro.map(p).join("") + "</div>";
+}
 
 // 20.10.2026: демо «Ягодиц» снято, шторка ягодиц зовёт в бесплатный сон, как остальные.
 const SPRINT_DEMO = {};
@@ -6410,7 +6450,8 @@ function openSprint(sprintId) {
       (badge ? '<div class="sprint-day-badge">' + badge + '</div>' : "") +
       '</div>';
   });
-  if (start && SPRINT_ABOUT[sprint.cover_slug]) html = '<div class="sprint-about">' + aboutHtml(SPRINT_ABOUT[sprint.cover_slug]) + "</div>";
+  if (start && SPRINT_ABOUT[sprint.cover_slug]) html = '<div class="sprint-about">' + aboutHtml(SPRINT_ABOUT[sprint.cover_slug]) + "</div>" +
+    (SPRINT_INTRO[sprint.cover_slug] ? introHtml(SPRINT_INTRO[sprint.cover_slug]) : "");
   document.getElementById("sprint-days").innerHTML = html;
   // Выбор: у ТЕКУЩЕГО спринта плашка, у остальных кнопка. "Текущий" здесь -
   // действующий (явный выбор либо фолбэк), а не только сохранённый в базе: иначе
