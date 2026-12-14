@@ -191,6 +191,8 @@
     <section id="view-login" hidden>
       <div class="login-card">
         <h1>Вход</h1>
+        <!-- По ссылке из нашего письма (?from=mail, 14.12.2026): строка и кнопка видны только ей, см. fromMail() в app.js. -->
+        <p class="lead" id="login-mail-note" hidden>Это вход для тех, у кого уже есть доступ.</p>
         <!-- Настоящая <form> (18.10.2026): иначе браузер не предлагает сохранить и подставить пароль. -->
         <form id="login-form" action="#" method="post" novalidate>
         <label class="field" for="login-email">
@@ -209,8 +211,9 @@
         <p class="field-error" id="login-error" hidden></p>
         <button class="btn btn-primary" id="btn-login" type="submit">Войти</button>
         </form>
+        <button class="btn btn-ghost" id="login-mail-link" type="button" hidden>Нет пароля? Войти по ссылке на почту</button>
         <p class="alt-pay"><a href="#" id="login-to-signup" role="button">Нет аккаунта? Оформить подписку</a></p>
-        <p class="alt-pay"><a href="#" id="login-to-reset" role="button">Нет пароля или забыли его?</a></p>
+        <p class="alt-pay" id="login-to-reset-row"><a href="#" id="login-to-reset" role="button">Нет пароля или забыли его?</a></p>
         <button class="btn btn-ghost" id="login-back" type="button">Назад</button>
       </div>
     </section>
@@ -1003,6 +1006,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=236"></script>
+  <script src="app.js?v=237"></script>
 </body>
 </html>

@@ -5217,6 +5217,12 @@ function showStart() {
 // повторный показ (Выйти с дома -> Войти, "Войти другой почтой" с чекаута) открывал
 // залипшую форму. Сброс здесь, в единственной точке показа. Новые точки показа экрана
 // входа обязаны идти через showLogin, а не снимать hidden с секции сами.
+// Ссылка из нашего письма (?from=mail, 14.12.2026: кнопки «С чего начать» и писем неактивным). Без входа такая
+// женщина видит экран входа, а не витрину с продающей шторкой: письма уходят только тем, у кого есть доступ.
+// Цель ссылки (#/day/..., #/sprint/...) держит takeDeepLinkFromHash до входа, как и раньше. Гостей без признака не касается.
+function fromMail() {
+  try { return new URLSearchParams(location.search).get("from") === "mail"; } catch (e) { return false; }
+}
 function resetLoginForm() {
   const em = document.getElementById("login-email"); if (em) em.value = "";
   const pw = document.getElementById("login-password"); if (pw) { pw.value = ""; pw.type = "password"; }
@@ -5243,6 +5249,12 @@ function showLogin() {
   const vl = document.getElementById("view-login"); if (vl) vl.hidden = false;
   showLoginError("");
   resetLoginForm();
+  // Пришла по ссылке из нашего письма: строка «вход для тех, у кого уже есть доступ» и крупная кнопка
+  // «Нет пароля? Войти по ссылке на почту» вместо мелкой ссылки (она та же: showReset).
+  const mail = fromMail();
+  const mn = document.getElementById("login-mail-note"); if (mn) mn.hidden = !mail;
+  const ml = document.getElementById("login-mail-link"); if (ml) ml.hidden = !mail;
+  const mr = document.getElementById("login-to-reset-row"); if (mr) mr.hidden = mail;
   const em = document.getElementById("login-email"); if (em) em.focus();
   window.scrollTo(0, 0);
 }
@@ -5537,6 +5549,7 @@ async function doClaim() {
   // витрина не загрузилась. До 22.09.2026 здесь был showStart, и женщина,
   // передумавшая входить, попадала не туда, откуда пришла.
   bind("login-back", (e) => { e.preventDefault(); showShowcase(); });
+  bind("login-mail-link", (e) => { e.preventDefault(); showReset(normalizeEmail((document.getElementById("login-email") || {}).value || "")); });
   bind("login-to-signup", (e) => { e.preventDefault(); checkoutBackTo = "login"; showCheckout(); });
   // «Нет пароля или забыли его?» (02.12.2026): ссылка на почту, почта из поля входа.
   bind("login-to-reset", (e) => { e.preventDefault(); showReset(normalizeEmail(document.getElementById("login-email").value)); });
@@ -5695,6 +5708,9 @@ async function routeHomeOrCheckout(opts) {
     // Протухший вход + ?free= (25.11.2026): ключ сессии в localStorage остался, сервер её не
     // признал. Она такая же гостья, и стикер обязан открыть день, а не витрину.
     if (FREE_LINK && !freeLinkUsed) { openFreeLink(FREE_LINK); return; }
+    // Ссылка из письма, сессия протухла: вход, а не витрина. Каркас дома (showHomeShell) прячем сами:
+    // showLogin его не знает, и через 12 с сторож каркаса (homeWaitWatch) включил бы витрину поверх входа.
+    if (fromMail()) { if (els.viewHome) els.viewHome.hidden = true; showLogin(); return; }
     showShowcase();
   };
 
@@ -7613,7 +7629,7 @@ if (window.__irenaResetToken) {
   // «Назад» с кассы и стрелкой, и браузером ведёт на витрину: scGoCheckout ставит
   // checkoutBackTo = "showcase" и кадр истории.
   if (startParams.get("buy") === "1" || OFFER_TOKEN) scGoCheckout(OFFER_TOKEN ? "email_promise" : buyFromTag());   // ?offer= из письма (03.12.2026)
-  else if (loginBack) showLogin();
+  else if (loginBack || fromMail()) showLogin();   // ?from=mail: ссылка из нашего письма, ей нужен вход, а не шторка
   // Ручной возврат после Lava без входа. С витриной (22.09) бут сюда не смотрел, и женщина
   // после оплаты попадала на витрину вместо ожидания. Найдено 06.10.2026, живых оплат не было.
   else if (freshLavaReturn()) showPayWait();
