@@ -1535,7 +1535,7 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
   background: rgba(10,6,14,.68); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.3; }
 #view-checkout .co-rev-term { align-self: flex-start; margin-top: 10px; padding: 5px 12px; border-radius: 999px;
   background: #A63D5C; color: #fff; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
-#view-checkout .co-rev-card figcaption { margin-top: 10px; font-size: 14.5px; line-height: 1.4; color: var(--text); }
+#view-checkout .co-rev-card figcaption { margin-top: 10px; font-size: 13.5px; line-height: 1.4; color: var(--text); }
 #view-checkout .co-rev-msg { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 12px; }
 #view-checkout .co-rev-note { margin: 12px 0 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
 
