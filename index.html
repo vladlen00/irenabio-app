@@ -57,7 +57,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=123">
+  <link rel="stylesheet" href="style.css?v=124">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -572,18 +572,27 @@
       <!-- Кнопка видна ТОЛЬКО когда есть куда вернуться (пришли изнутри приложения).
            При заходе по прямой ссылке снаружи showCheckout её прячет. -->
       <div class="pay-back" id="checkout-back" role="button" aria-label="Назад" hidden><i class="ti ti-arrow-left"></i><span>Назад</span></div>
-      <h1 id="co-title">Открой всё приложение</h1>
+      <h1 id="co-title">Открой доступ к приложению</h1>
       <!-- Состояние «Оплата не прошла» (26.11.2026): класс co-fail на #view-checkout ставит applyCountryPay.
            Элементы .co-fail-only видны только в нём, лишнее прячет style.css. -->
       <p class="lead co-fail-only" id="co-fail-sub">Попробуй другим способом</p>
       <!-- Число программ из тех же данных, что витрина (scSprints), заполняет checkoutFillPrograms в app.js (26.11.2026). -->
-      <!-- Вариант А (01.12.2026): «что внутри» тремя строками вместо одной фразы. Число программ по-прежнему
-           заполняет checkoutFillPrograms (#co-programs). В состоянии «Оплата не прошла» список спрятан (style.css). -->
-      <ul class="co-why" id="co-why">
-        <li><span aria-hidden="true">🎧</span> <span id="co-programs">все программы</span> с подкастами Ирены</li>
-        <li><span aria-hidden="true">🧘</span> Медитации и тренировки</li>
-        <li><span aria-hidden="true">💬</span> ИИ-подружка разберёт анализы</li>
-      </ul>
+      <!-- Касса 16.12.2026 (сторис «Две тренировки по цене одной»): «Что внутри:», плашка тренировок, список.
+           Число программ по-прежнему заполняет checkoutFillPrograms (#co-programs). В состоянии «Оплата не
+           прошла» весь блок спрятан (style.css). -->
+      <div class="co-in" id="co-in">
+        <p class="co-in-t">Что внутри:</p>
+        <div class="co-hero">
+          <span class="co-hero-e" aria-hidden="true">🍑</span>
+          <p><strong>2 программы тренировок дома</strong><span>плоский живот, ягодицы и тазовое дно</span></p>
+        </div>
+        <ul class="co-why" id="co-why">
+          <li><span aria-hidden="true">🎧</span> <span id="co-programs">все программы</span> с подкастами Ирены</li>
+          <li><span aria-hidden="true">🧘</span> Медитации и практики</li>
+          <li><span aria-hidden="true">💬</span> ИИ-подружка разберёт анализы и БАДы</li>
+          <li><span aria-hidden="true">🩸</span> Как поднять железо и ферритин</li>
+        </ul>
+      </div>
 
       <form id="checkout-form" novalidate>
         <fieldset class="plans" id="plans">
@@ -712,6 +721,17 @@
              26.11.2026: «Резервный способ оплаты» (#pay-other) живёт в нижней строке .pay-docs и виден
              только в состоянии «Оплата не прошла», когда не прошли и WayForPay, и Tribute. -->
 
+        <!-- 16.12.2026: ошибка стоит сразу под кнопками. Ниже теперь отзывы, под ними её не увидели бы. -->
+        <p class="form-error" id="form-error" hidden></p>
+
+        <!-- ОТЗЫВЫ ДО/ПОСЛЕ (16.12.2026), после всех кнопок и строк про карты. Карточки рисует coReviews в app.js
+             при первом показе кассы. В состоянии «Оплата не прошла» спрятаны (style.css). -->
+        <section class="co-rev" id="co-rev" aria-labelledby="co-rev-t" hidden>
+          <h2 class="co-rev-t" id="co-rev-t">Результаты учениц</h2>
+          <div class="co-rev-list" id="co-rev-list" tabindex="0" role="group" aria-label="Отзывы, листай вбок"></div>
+          <p class="co-rev-note">Листай вбок: каждый отзыв написала такая же занятая женщина</p>
+        </section>
+
         <!-- УСЛОВИЯ НА САМОМ ЭКРАНЕ ОПЛАТЫ (12.09.2026). Подвал с этими ссылками на чекауте
              скрыт (showCheckout прячет .site-footer), а WayForPay требует, чтобы условия
              услуги, оферта и порядок возврата были доступны покупателю ("Вимоги до сайту").
@@ -729,7 +749,6 @@
         <p class="reassure" id="checkout-guest-login">
           Уже есть подписка? <a href="#" id="checkout-to-login" style="color:inherit;text-decoration:underline">Войти</a>
         </p>
-        <p class="form-error" id="form-error" hidden></p>
 
         <!-- Оферта и возврат (26.11.2026): вместо предложения «Оплачивая, ты принимаешь...».
              Совсем без ссылок нельзя: подвал на кассе скрыт, а WayForPay требует условия под рукой. -->
@@ -1006,6 +1025,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=237"></script>
+  <script src="app.js?v=238"></script>
 </body>
 </html>

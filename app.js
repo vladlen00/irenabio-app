@@ -1348,10 +1348,10 @@ const EU_BLOCKED_NOTE = "Эту карту выпустил банк из стр
 const EU_TRIBUTE_LABEL = "Оплатить картой через другой сервис";
 // Заголовок кассы (04.12.2026): в отсрочке (status grace) она не «открывает» приложение, а продлевает
 // подписку. Признак берётся из web-subscription (экран подписки, loadKeptPrice) и из ?renew=1 в grace.
-// Гостья и обычная покупательница видят прежнее «Открой всё приложение».
+// Гостья и обычная покупательница видят обычное «Открой доступ к приложению» (16.12.2026).
 let coSubGrace = false;
 function coTitleText(fail) {
-  return fail ? "Оплата не прошла" : coSubGrace ? "Продли подписку" : "Открой всё приложение";
+  return fail ? "Оплата не прошла" : coSubGrace ? "Продли подписку" : "Открой доступ к приложению";
 }
 function setCoSubGrace(on) {
   coSubGrace = !!on;
@@ -2543,11 +2543,70 @@ function showCheckout() {
   // Прямой заход на кассу (?buy=1): витрины не было, цены ещё нет. Догружаем и дописываем.
   if (!publicData) loadPublicLibrary().then(updateRecurrentNote).catch(() => {});
   applyCountryPay();
+  coReviews();
   // d = откуда пришла (10.11.2026): метку ставит тот, кто открывает кассу (checkoutFrom), и она
   // гасится здесь же. Внутренние возвраты на кассу (назад с выбора валюты и т.п.) идут с пустой d.
   track("checkout", checkoutFrom, true);
   checkoutFrom = "";
   coMeasureStart();
+}
+
+// ОТЗЫВЫ ДО/ПОСЛЕ НА КАССЕ (16.12.2026). Карточки и порядок как на лендинге irenabio.com, файлы свои (assets/dp):
+// с лендинга не грузим. Кадры пересняты из исходников 16.12: живот виден целиком, масштаб у пары одинаковый.
+// mh - высота скриншота сообщения при ширине 600 (0 = сообщения нет), чтобы карточка не прыгала при загрузке.
+// Замена картинки с тем же именем = бамп CO_REV_V.
+const CO_REV_V = "1";
+const CO_REVIEWS = [
+  { n: 1, term: "за 8 месяцев", view: "сбоку", q: "", mh: 237 },
+  { n: 9, term: "за 4 дня", view: "сбоку", q: "", mh: 212 },
+  { n: 2, term: "за 2 месяца", view: "спереди", q: "", mh: 219 },
+  { n: 10, term: "за 5 дней", view: "сбоку", q: "«Врач посоветовал качать пресс, и стало не просто хуже, стало ужасно»", mh: 228 },
+  { n: 3, term: "за 1 месяц", view: "спереди", q: "", mh: 221 },
+  { n: 11, term: "за 6 дней", view: "спереди", q: "6 дней подряд тренировка по утрам", mh: 371 },
+  { n: 4, term: "за 3 недели", view: "сбоку", q: "", mh: 174 },
+  { n: 8, term: "за 1 неделю", view: "сбоку", q: "", mh: 228 },
+  { n: 5, term: "за 3 недели", view: "сбоку", q: "", mh: 139 },
+  { n: 7, term: "за 12 дней", view: "спереди", q: "", mh: 276 },
+  { n: 6, term: "за 2,5 недели", view: "спереди", q: "Влезла в лыжные штаны", mh: 228 },
+  { n: 12, term: "за 1,5 недели", view: "сбоку", q: "", mh: 364 },
+  { n: 13, term: "", view: "спереди", q: "", mh: 150 },
+  { n: 14, term: "", view: "ягодицы сбоку", q: "", mh: 0 },
+  { n: 15, term: "", view: "сбоку", q: "", mh: 346 },
+  { n: 16, term: "", view: "в полный рост", q: "", mh: 533 },
+];
+function coReviews() {
+  const box = document.getElementById("co-rev"), list = document.getElementById("co-rev-list");
+  if (!box || !list) return;
+  box.hidden = false;
+  if (!list.children.length) {
+    const img = (name, h, alt, cls) => '<img' + (cls ? ' class="' + cls + '"' : "") + ' src="assets/dp/' + name + ".webp?v=" + CO_REV_V +
+      '" width="600" height="' + h + '" alt="' + alt + '" loading="lazy" decoding="async">';
+    const ph = (c, s, label) => '<div class="co-rev-ph">' + img("dp-" + c.n + "-" + s, 800, label + ", " + c.view) + "<span>" + label + "</span></div>";
+    list.innerHTML = CO_REVIEWS.map((c) => '<figure class="co-rev-card"><div class="co-rev-pair">' + ph(c, "do", "До") + ph(c, "posle", "После") + "</div>" +
+      (c.term ? '<span class="co-rev-term">' + c.term + "</span>" : "") +
+      (c.q ? "<figcaption>" + c.q + "</figcaption>" : "") +
+      (c.mh ? img("dp-" + c.n + "-msg", c.mh, "Её сообщение Ирене", "co-rev-msg") : "") + "</figure>").join("");
+    list.addEventListener("scroll", coRevFitSoon, { passive: true });
+    window.addEventListener("resize", coRevFitSoon);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(coRevFitSoon);
+  }
+  coRevFitSoon();
+}
+// Высота ленты по карточкам, которые сейчас на экране (как на лендинге): без пустоты под короткими.
+let coRevQ = 0;
+function coRevFitSoon() {
+  if (!coRevQ) coRevQ = requestAnimationFrame(() => { coRevQ = 0; coRevFit(); });
+}
+function coRevFit() {
+  const list = document.getElementById("co-rev-list");
+  if (!list || !list.offsetWidth) return;   // касса спрятана
+  const r = list.getBoundingClientRect();
+  let m = 0;
+  for (const card of list.children) {
+    const c = card.getBoundingClientRect();
+    if (Math.min(c.right, r.right) - Math.max(c.left, r.left) > 40) m = Math.max(m, card.offsetHeight);
+  }
+  if (m) list.style.height = m + "px";
 }
 
 // ЗАМЕР ПЕРВОГО ЭКРАНА КАССЫ (01.12.2026): почему почту вводят 174 из 771 открывших кассу.
