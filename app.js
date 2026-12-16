@@ -2554,7 +2554,7 @@ function showCheckout() {
 // ОТЗЫВЫ ДО/ПОСЛЕ НА КАССЕ (16.12.2026). Карточки и порядок как на лендинге irenabio.com, файлы свои (assets/dp):
 // с лендинга не грузим. Кадры пересняты из исходников 16.12: живот виден целиком, масштаб у пары одинаковый.
 // mh - высота скриншота сообщения при ширине 600 (0 = сообщения нет), чтобы карточка не прыгала при загрузке.
-// Пары 15 и 16 с лендинга сюда не берём (решение Владлена 16.12.2026).
+// Пары 14, 15 и 16 с лендинга сюда не берём (решение Владлена 16.12.2026).
 // Замена картинки с тем же именем = бамп CO_REV_V.
 const CO_REV_V = "1";
 const CO_REVIEWS = [
@@ -2571,7 +2571,6 @@ const CO_REVIEWS = [
   { n: 6, term: "за 2,5 недели", view: "спереди", q: "Влезла в лыжные штаны", mh: 228 },
   { n: 12, term: "за 1,5 недели", view: "сбоку", q: "", mh: 364 },
   { n: 13, term: "", view: "спереди", q: "", mh: 150 },
-  { n: 14, term: "", view: "ягодицы сбоку", q: "", mh: 0 },
 ];
 function coReviews() {
   const box = document.getElementById("co-rev"), list = document.getElementById("co-rev-list");
@@ -2585,27 +2584,7 @@ function coReviews() {
       (c.term ? '<span class="co-rev-term">' + c.term + "</span>" : "") +
       (c.q ? "<figcaption>" + c.q + "</figcaption>" : "") +
       (c.mh ? img("dp-" + c.n + "-msg", c.mh, "Её сообщение Ирене", "co-rev-msg") : "") + "</figure>").join("");
-    list.addEventListener("scroll", coRevFitSoon, { passive: true });
-    window.addEventListener("resize", coRevFitSoon);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(coRevFitSoon);
   }
-  coRevFitSoon();
-}
-// Высота ленты по карточкам, которые сейчас на экране (как на лендинге): без пустоты под короткими.
-let coRevQ = 0;
-function coRevFitSoon() {
-  if (!coRevQ) coRevQ = requestAnimationFrame(() => { coRevQ = 0; coRevFit(); });
-}
-function coRevFit() {
-  const list = document.getElementById("co-rev-list");
-  if (!list || !list.offsetWidth) return;   // касса спрятана
-  const r = list.getBoundingClientRect();
-  let m = 0;
-  for (const card of list.children) {
-    const c = card.getBoundingClientRect();
-    if (Math.min(c.right, r.right) - Math.max(c.left, r.left) > 40) m = Math.max(m, card.offsetHeight);
-  }
-  if (m) list.style.height = m + "px";
 }
 
 // ЗАМЕР ПЕРВОГО ЭКРАНА КАССЫ (01.12.2026): почему почту вводят 174 из 771 открывших кассу.

@@ -1517,10 +1517,11 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
 #view-checkout.co-fail .co-in, #view-checkout.co-fail .co-rev { display: none !important; }
 #view-checkout .co-rev { margin-top: 20px; }
 #view-checkout .co-rev-t { margin: 0 0 10px; font-family: "Playfair Display", Georgia, serif; font-size: 19px; line-height: 1.25; font-weight: 500; text-align: left; color: #D3C8CD; }
-/* Лента во всю ширину экрана: поля .checkout (16px) съедаем и возвращаем внутренним отступом. */
-#view-checkout .co-rev-list { display: flex; align-items: flex-start; gap: 12px; margin: 0 -16px; padding: 0 16px;
+/* Лента во всю ширину экрана: поля .checkout (16px) съедаем и возвращаем внутренним отступом.
+   Все карточки в высоту самой высокой (stretch), содержимое прижато к верху: при листании страница не двигается. */
+#view-checkout .co-rev-list { display: flex; align-items: stretch; gap: 12px; margin: 0 -16px; padding: 0 16px;
   overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding-inline: 16px;
-  overscroll-behavior-x: contain; scrollbar-width: none; transition: height .25s ease; }
+  overscroll-behavior-x: contain; scrollbar-width: none; }
 #view-checkout .co-rev-list::-webkit-scrollbar { display: none; }
 #view-checkout .co-rev-card { flex: 0 0 min(76vw, 300px); margin: 0; padding: 10px 10px 12px; scroll-snap-align: start;
   display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
@@ -1534,7 +1535,6 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
 #view-checkout .co-rev-card figcaption { margin-top: 10px; font-size: 14.5px; line-height: 1.4; color: var(--text); }
 #view-checkout .co-rev-msg { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 12px; }
 #view-checkout .co-rev-note { margin: 12px 0 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: balance; }
-@media (prefers-reduced-motion: reduce) { #view-checkout .co-rev-list { transition: none; } }
 
 /* ===================== ПОИСК (04.12.2026) ===================== */
 .srch-pill { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 13px 16px; cursor: pointer;
