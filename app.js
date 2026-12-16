@@ -899,6 +899,7 @@ function checkoutFillPrice() {
     card.classList.toggle("is-empty", !price);
     card.hidden = false;
   }
+  coFillRub();
   const btn = els.btnPay;
   if (btn) {
     btn.dataset.label = payBtnLabel();
@@ -914,6 +915,17 @@ function checkoutFillPrice() {
     coNote.textContent = nt;
     coNote.hidden = !nt;
   }
+}
+
+// «≈ 1 220 ₽ в месяц, оплата в рублях» под ценой (16.12.2026), ТОЛЬКО пояс "rub" на обычной кассе. Сумму под каждую
+// цену (новую и прежнюю) считает сервер: get-public, price_rub {"13": 1220, "11": 1040}. Нет суммы - строки нет.
+function coFillRub() {
+  const el = document.getElementById("plan-rub-1m");
+  if (!el) return;
+  const p = keptPriceOv || (publicData && publicData.price);
+  const n = p && publicData && publicData.price_rub ? Number(publicData.price_rub[String(Number(p.amount))]) : 0;
+  el.hidden = !(n > 0) || payRegion() !== "rub" || !!coFailState();
+  el.textContent = n > 0 ? "≈ " + String(n).replace(/\B(?=(\d{3})+$)/g, "\u00A0") + "\u00A0₽ в месяц, оплата в рублях" : "";
 }
 
 // Строка под первой кнопкой. В состоянии «Оплата не прошла» короче и с ценой (priceLive):
@@ -1332,7 +1344,7 @@ function payRegion() {
   return RUB_FIRST_TIMEZONES.has(tz) ? "rub" : "";
 }
 // TRIBUTE (11.10.2026, решение Владлена): рубли и СБП с автопродлением теперь через Tribute.
-//   "rub": первой «Оплатить картой или по СБП» (Tribute), WayForPay не показываем. Ссылки на Lava
+//   "rub": первой «Оплатить картой в рублях» (Tribute), WayForPay не показываем. Ссылки на Lava
 //          нет (18.10.2026): в рублях Lava за всё время не провела ни одной настоящей оплаты.
 //   "":    первой WayForPay, второй «Оплатить в рублях или по СБП» (Tribute), Lava тихой ссылкой.
 //   "by":  как было: одна кнопка «Оплатить в евро» сразу в Lava EUR (перевод на Tribute после
@@ -1405,7 +1417,7 @@ function applyCountryPay() {
     // не говорит). Россия и Минск без изменений. В поясе "" эта кнопка видна только в состоянии неудачи.
     rubBtn.dataset.label = region === "" ? EU_TRIBUTE_LABEL
       : rubFail ? "Оплатить картой"
-      : region !== "by" ? "Оплатить картой или по СБП"
+      : region !== "by" ? "Оплатить картой в рублях"   // 16.12.2026, было «Оплатить картой или по СБП»
       : (fail && fail.next === "tribute" ? "Оплатить другой картой" : "Оплатить в евро");   // "by" после неудачи Lava - Tribute
     rubBtn.textContent = rubBtn.dataset.label;
   }
@@ -1432,6 +1444,7 @@ function applyCountryPay() {
   const first = tributeFirst ? rubBtn : btn;
   if (cancel && first && first.nextElementSibling !== cancel) first.after(cancel);
   coFillCancelNote();
+  coFillRub();
   // "rub" (26.11.2026): страницы СБП на сертификатах Минцифры, браузеры пишут «Подключение не защищено».
   const sbp = document.getElementById("pay-sbp-note");
   // 28.11.2026: "rub" внутри Инстаграма или Фейсбука - вместо этой строки блок #co-inapp-note
@@ -4036,7 +4049,7 @@ const SC_STORE_KEY = "irenabio_sc_library";
 let publicLibPromise = null;
 
 function scValid(d) { return !!(d && d.ok && Array.isArray(d.sprints) && d.sprints.length > 0); }
-function scStripPrice(d) { const c = Object.assign({}, d); delete c.price; delete c.price_notice; return c; }
+function scStripPrice(d) { const c = Object.assign({}, d); delete c.price; delete c.price_notice; delete c.price_rub; return c; }
 
 function readShowcaseSnapshot() {
   let baked = null, stored = null;

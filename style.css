@@ -191,6 +191,9 @@ a:hover { text-decoration: underline; }
 /* Цена ещё не приехала (26.11.2026): строка держит высоту цифры, карточка не прыгает. */
 .plan-price { min-height: 1.25em; line-height: 1.25; }
 .plan-price.is-empty { min-width: 6.5em; }
+/* Рубли под ценой (16.12.2026), только рублёвые пояса. */
+.plan-rub { width: 100%; margin-top: -6px; text-align: right; font-size: 13.5px; font-weight: 500; line-height: 1.3; color: var(--accent); }
+.plan-rub[hidden] { display: none; }
 .plan-note { width: 100%; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .plan-tag {
   position: absolute; top: -10px; right: 16px;

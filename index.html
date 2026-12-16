@@ -605,6 +605,9 @@
               <!-- Цена с сервера (get-public, priceNow), заполняет checkoutFillPrice в app.js (24.11.2026).
                    Пока ответа нет, место под цену пустое (класс is-empty), карточка не прыгает (26.11.2026). -->
               <span class="plan-price is-empty" id="plan-price-1m">&nbsp;</span>
+              <!-- Только рублёвые пояса (16.12.2026): «≈ 1 220 ₽ в месяц, оплата в рублях». Сумму считает
+                   сервер (get-public, price_rub), заполняет coFillRub. Нет суммы - строки нет. -->
+              <span class="plan-rub" id="plan-rub-1m" hidden></span>
             </span>
           </label>
           <!-- Плашка подорожания (24.11.2026), заполняет checkoutFillPrice из price_notice. -->
@@ -699,7 +702,7 @@
              Chrome, Safari и браузер Инстаграма пишут «Подключение не защищено». Ставит applyCountryPay
              под строку про автопродление. -->
         <!-- 28.11.2026: вместо подсказки про «Подключение не защищено» - короче и без Яндекс Браузера. -->
-        <p class="pay-cancel-note" id="pay-sbp-note" hidden>💡 На странице оплаты оставь «Карта»: СБП сейчас часто не открывается в браузере</p>
+        <p class="pay-cancel-note" id="pay-sbp-note" hidden>💳 Подходят карты «Мир», Visa и Mastercard</p>
         <!-- 28.11.2026, "rub" внутри Инстаграма и Фейсбука: вместо #pay-sbp-note. Содержимое (строка, шаги igFbSteps,
              «Скопировать ссылку» на ?buy=1) собирает applyCountryPay. -->
         <div class="co-inapp" id="co-inapp-note" hidden></div>
