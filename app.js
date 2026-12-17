@@ -900,7 +900,7 @@ function payBtnLabel() {
   return price ? "Оплатить " + price : "Оплатить";
 }
 // Цена на кассе ТОЛЬКО с сервера (get-public, priceNow), руками не пишется (24.11.2026):
-//   карточка тарифа «11 € в месяц» - пока ответа нет, место под цену пустое (is-empty, 26.11.2026):
+//   карточка тарифа «11 €/мес» - пока ответа нет, место под цену пустое (is-empty, 26.11.2026):
 //     строка держит свою высоту, и карточка не прыгает, когда цена приезжает. В снимке витрины
 //     цены нет намеренно (readShowcaseSnapshot), поэтому первый кадр без живого ответа пустой;
 //   главная кнопка «Оплатить 11 €» - payBtnLabel, пока кнопка ждёт оплату, меняется только label;
@@ -909,8 +909,8 @@ function checkoutFillPrice() {
   const price = priceLive().replace(" ", "\u00A0");   // «11 €» не рвётся строкой
   const card = document.getElementById("plan-price-1m");
   if (card) {
-    card.textContent = price ? price + " " : "\u00A0";
-    if (price) { const s = document.createElement("span"); s.textContent = "в месяц"; card.appendChild(s); }
+    card.textContent = price || "\u00A0";
+    if (price) { const s = document.createElement("span"); s.textContent = "/мес"; card.appendChild(s); }
     card.classList.toggle("is-empty", !price);
     card.hidden = false;
   }
@@ -933,7 +933,7 @@ function checkoutFillPrice() {
   }
 }
 
-// «≈ 1 220 ₽ в месяц, оплата в рублях» под ценой (16.12.2026), ТОЛЬКО пояс "rub" на обычной кассе. Сумму под каждую
+// «≈ 1 230 ₽» под ценой (16.12.2026, короче с 17.12), ТОЛЬКО пояс "rub" на обычной кассе. Сумму под каждую
 // цену (новую и прежнюю) считает сервер: get-public, price_rub {"13": 1220, "11": 1040}. Нет суммы - строки нет.
 function coRubSum() {   // «1 220» или "": под ценой и в строке про Tribute одно число
   const p = keptPriceOv || (publicData && publicData.price);
@@ -945,7 +945,7 @@ function coFillRub() {
   if (!el) return;
   const n = coRubSum();
   el.hidden = !n || payRegion() !== "rub" || !!coFailState();
-  el.textContent = n ? "≈ " + n + "\u00A0₽ в месяц, оплата в рублях" : "";
+  el.textContent = n ? "≈\u00A0" + n + "\u00A0₽" : "";
 }
 
 // Строка под первой кнопкой. В состоянии «Оплата не прошла» короче и с ценой (priceLive):
@@ -993,6 +993,8 @@ function coStepFill() {
   if (!el || !coStep) return;
   const t = coStepNote(coStep);
   el.textContent = t; el.hidden = !t;
+  const k = document.getElementById("co-step-kept");
+  if (k) { k.textContent = keptPriceOv ? "Твоя цена сохраняется: " + priceLive().replace(" ", "\u00A0") + "\u00A0/мес" : ""; k.hidden = !keptPriceOv; }
 }
 function coStepOpen(m, quiet) {
   const box = document.getElementById("co-step"), view = els.viewCheckout;
@@ -1083,9 +1085,15 @@ function emailBadWhy(e) {
 function updateEmailEcho() {
   if (!els.emailEcho || !els.emailEchoValue) return;
   const email = normalizeEmail(els.email.value);
-  const ok = emailValid(email);
+  const ok = emailValid(email) && !els.email.readOnly;   // почту сессии не правят: опечатки нет, адрес уже в поле
   els.emailEchoValue.textContent = ok ? email : "";
   els.emailEcho.hidden = !ok;
+  coHintSync();
+}
+// «На неё придёт доступ» видна, только пока нет ни ошибки, ни эха адреса: двух строк об одном не бывает.
+function coHintSync() {
+  const hint = document.getElementById("email-hint");
+  if (hint) hint.hidden = !els.emailError.hidden || !els.emailEcho.hidden;
 }
 
 // --- сообщения об ошибке ---
@@ -1094,7 +1102,7 @@ function showEmailError(msg) {
   if (msg && !coStep) coStepOpen(coStepLast || "lava_other", true);
   els.emailError.textContent = msg || "";
   els.emailError.hidden = !msg;
-  const hint = document.getElementById("email-hint"); if (hint) hint.hidden = !!msg;   // двух строк подряд не бывает
+  coHintSync();
 }
 function showFormError(msg) {
   els.formError.textContent = msg || "";
@@ -1711,7 +1719,8 @@ async function onLavaPay(ui) {
   if (data.error === "price_changed") {
     if (btn) { btn.disabled = false; btn.textContent = label; }
     if (hint) hint.hidden = true;
-    showCheckout(); onPriceChanged(data); return;
+    if (!(data.kept && coStep)) showCheckout();   // Минск: с шага почты при прежней цене не уходим
+    onPriceChanged(data); return;
   }
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
     stashLavaReturn(data.order_reference, state.email, "lava");
@@ -2699,7 +2708,52 @@ function coReviews() {
       (c.term ? '<span class="co-rev-term">' + c.term + "</span>" : "") +
       (c.q ? "<figcaption>" + c.q + "</figcaption>" : "") +
       (c.mh ? img("dp-" + c.n + "-msg", c.mh, "Её сообщение Ирене", "co-rev-msg") : "") + "</figure>").join("");
+    coRevDesktop(list);
   }
+}
+// Лента отзывов на компьютере (17.12.2026): стрелки на одну карточку, перетаскивание мышью, затухание края.
+// Тачпад и колёсико вбок листают сами (overflow-x). Вертикальное колёсико не перехватываем: страница должна ехать.
+// Устройство без мыши не трогаем вовсе.
+function coRevDesktop(list) {
+  if (!window.matchMedia || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const prev = document.getElementById("co-rev-prev"), next = document.getElementById("co-rev-next");
+  if (!prev || !next) return;
+  const step = () => { const c = list.children; return c.length > 1 ? c[1].offsetLeft - c[0].offsetLeft : list.clientWidth; };
+  const max = () => list.scrollWidth - list.clientWidth;
+  const go = (i) => list.scrollTo({ left: Math.max(0, Math.min(max(), i * step())), behavior: "smooth" });
+  const sync = () => {
+    const x = list.scrollLeft, end = x >= max() - 2;
+    list.classList.toggle("is-end", end); list.classList.toggle("is-mid", x > 2 && !end);
+    prev.disabled = x <= 2; next.disabled = end;
+  };
+  prev.addEventListener("click", () => go(Math.ceil(list.scrollLeft / step() - 0.05) - 1));
+  next.addEventListener("click", () => go(Math.floor(list.scrollLeft / step() + 0.05) + 1));
+  list.addEventListener("scroll", sync, { passive: true });
+  window.addEventListener("resize", sync);
+  let from = null;   // { x, left } пока кнопка мыши зажата
+  list.addEventListener("dragstart", (e) => e.preventDefault());   // иначе браузер тащит саму картинку
+  list.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    from = { x: e.clientX, left: list.scrollLeft };
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!from) return;
+    const dx = e.clientX - from.x;
+    if (Math.abs(dx) > 4) list.classList.add("is-drag");
+    if (list.classList.contains("is-drag")) list.scrollLeft = from.left - dx;
+  });
+  const drop = () => {
+    if (!from) return;
+    const start = from.left, moved = list.scrollLeft - start; from = null;
+    if (!list.classList.contains("is-drag")) return;
+    // Докручиваем до карточки в сторону движения: хватает пятой части её ширины.
+    const r = list.scrollLeft / step(), i = moved > 0 ? Math.ceil(r - 0.2) : Math.floor(r + 0.2);
+    go(i);
+    setTimeout(() => { if (!from) list.classList.remove("is-drag"); }, 450);   // прилипание вернуть после докрутки
+  };
+  window.addEventListener("pointerup", drop);
+  window.addEventListener("pointercancel", drop);
+  sync();
 }
 
 // ЗАМЕР ПЕРВОГО ЭКРАНА КАССЫ (01.12.2026): почему почту вводят 174 из 771 открывших кассу.
@@ -4096,8 +4150,9 @@ function onPriceChanged(data) {
   if (data.kept) setKeptPrice(data.price);
   else { offerState = null; setKeptPrice(null); if (publicData) publicData.price = data.price; }
   checkoutFillPrice();
-  coStepBack();   // новая цена и плашка стоят над кнопками: возвращаем к ним
-  // Прежняя цена: красной ошибки нет, хватает зелёной плашки и кнопки «Оплатить 11 €».
+  // Прежняя цена (17.12.2026): остаёмся на шаге почты, над «Перейти к оплате» встаёт «Твоя цена сохраняется: 11 € /мес»
+  // (coStepFill), следующее нажатие создаёт заказ. Цена выросла - назад к кнопкам, где новая сумма.
+  if (!data.kept) coStepBack();
   if (!data.kept) showFormError("Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
   track("pay_error", data.kept ? "price_kept" : "price_changed");
   return true;

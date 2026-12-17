@@ -621,14 +621,18 @@
 
           <label class="plan" data-plan="1m">
             <input type="radio" name="plan" value="1m" checked>
-            <span class="plan-body">
-              <span class="plan-period">1 месяц</span>
-              <!-- Цена с сервера (get-public, priceNow), заполняет checkoutFillPrice в app.js (24.11.2026).
-                   Пока ответа нет, место под цену пустое (класс is-empty), карточка не прыгает (26.11.2026). -->
-              <span class="plan-price is-empty" id="plan-price-1m">&nbsp;</span>
-              <!-- Только рублёвые пояса (16.12.2026): «≈ 1 220 ₽ в месяц, оплата в рублях». Сумму считает
-                   сервер (get-public, price_rub), заполняет coFillRub. Нет суммы - строки нет. -->
-              <span class="plan-rub" id="plan-rub-1m" hidden></span>
+            <!-- Карточка по макету (17.12.2026). Галочка - украшение, тариф один. -->
+            <span class="plan-body plan-full">
+              <span class="plan-check" aria-hidden="true"><i class="ti ti-check"></i></span>
+              <span class="plan-name"><b>Полный доступ</b><span>всё приложение</span></span>
+              <span class="plan-side">
+                <!-- Цена с сервера (get-public, priceNow), заполняет checkoutFillPrice в app.js (24.11.2026).
+                     Пока ответа нет, место под цену пустое (класс is-empty), карточка не прыгает (26.11.2026). -->
+                <span class="plan-price is-empty" id="plan-price-1m">&nbsp;</span>
+                <!-- Только рублёвые пояса: «≈ 1 230 ₽». Сумму считает сервер (get-public, price_rub),
+                     заполняет coFillRub. Нет суммы - строки нет. -->
+                <span class="plan-rub" id="plan-rub-1m" hidden></span>
+              </span>
             </span>
           </label>
           <!-- Плашка подорожания (24.11.2026), заполняет checkoutFillPrice из price_notice. -->
@@ -728,16 +732,18 @@
             <input id="email" type="email" inputmode="email" autocomplete="email"
                    placeholder="твоя@почта.com" autocapitalize="off" spellcheck="false">
           </label>
-          <!-- Видна розовая ошибка - серая подсказка спрятана (showEmailError). -->
+          <!-- Видна розовая ошибка или эхо адреса - серая подсказка спрятана (coHintSync). -->
           <p class="field-hint" id="email-hint">На неё придёт доступ</p>
           <p class="field-error" id="email-error" hidden></p>
           <!-- ЭХО АДРЕСА вместо второго поля "Повторите почту" (2026-08-28).
                Опечатка в почте стоит доступа: почта это ЕДИНСТВЕННЫЙ ключ к аккаунту, и доступ уедет на
                чужой или несуществующий адрес. Крупная строка ловит взгляд прямо перед кнопкой.
                НЕ УДАЛЯТЬ, не заменив равноценной защитой. Логика - updateEmailEcho в app.js. -->
-          <p class="email-echo" id="email-echo" hidden><span class="email-echo-value" id="email-echo-value"></span></p>
+          <p class="email-echo" id="email-echo" hidden><span class="email-echo-label">Доступ придёт на:</span><span class="email-echo-value" id="email-echo-value"></span></p>
           <!-- Что она увидит на странице оплаты: coStepFill в app.js, у Lava строки нет. -->
           <p class="co-step-note" id="co-step-note" hidden></p>
+          <!-- Её прежняя цена (17.12.2026): сервер узнаёт её по почте, поэтому строка встаёт на самом шаге. -->
+          <p class="co-step-kept" id="co-step-kept" role="status" hidden></p>
           <button type="submit" class="btn btn-primary" id="btn-go" data-label="Перейти к оплате">Перейти к оплате</button>
           <!-- Подсказка на время создания счёта Lava (onLavaPay из goLavaEuro). -->
           <p class="pay-hint" id="pay-by-hint" hidden></p>
@@ -751,7 +757,12 @@
              при первом показе кассы. В состоянии «Оплата не прошла» спрятаны (style.css). -->
         <section class="co-rev" id="co-rev" aria-labelledby="co-rev-t" hidden>
           <h2 class="co-rev-t" id="co-rev-t">Результаты учениц</h2>
-          <div class="co-rev-list" id="co-rev-list" tabindex="0" role="group" aria-label="Отзывы, листай вбок"></div>
+          <div class="co-rev-box" id="co-rev-box">
+            <div class="co-rev-list" id="co-rev-list" tabindex="0" role="group" aria-label="Отзывы, листай вбок"></div>
+            <!-- Стрелки только на компьютере (мышь), на телефоне их нет: style.css, coRevDesktop в app.js. -->
+            <button type="button" class="co-rev-arr is-prev" id="co-rev-prev" aria-label="Предыдущий отзыв"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+            <button type="button" class="co-rev-arr is-next" id="co-rev-next" aria-label="Следующий отзыв"><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+          </div>
           <p class="co-rev-note">Листай вбок: каждый отзыв написала такая же занятая женщина</p>
         </section>
 
