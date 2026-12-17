@@ -3176,6 +3176,7 @@ if (homeEls.supportBtn) {
 // ТГ-ветку не касается: экран открывается только в вебе (пункт меню профиля).
 const WEB_SUB_URL = SUPABASE_URL + "/functions/v1/web-subscription";
 const CANCEL_SUB_URL = SUPABASE_URL + "/functions/v1/cancel-subscription";        // WFP
+const RESUME_SUB_URL = SUPABASE_URL + "/functions/v1/resume-subscription";        // WFP: снять паузу, без карты (17.12.2026)
 const CANCEL_LAVA_URL = SUPABASE_URL + "/functions/v1/cancel-lava-subscription";  // Lava (тот же UX, эндпоинт по source)
 const CANCEL_TRIBUTE_URL = SUPABASE_URL + "/functions/v1/cancel-tribute-subscription";  // Tribute (11.10.2026)
 
@@ -3356,7 +3357,7 @@ function renderSubscription(sub) {
   const price = priceText(sub.plan);
 
   let html = "";
-  let wireCancel = false, wireRenew = false, wireRenewOnce = false;
+  let wireCancel = false, wireRenew = false, wireRenewOnce = false, wireResume = false;
 
   if (!hasAccess) {
     // Доступа уже нет. В макете этого состояния нет, но экран обязан не ломаться.
@@ -3406,14 +3407,23 @@ function renderSubscription(sub) {
     // БЕЗ ПРОДЛЕНИЯ. Карта гаснет, главная кнопка - вернуть продление.
     html += memcardHtml("off", "БЕЗ ПРОДЛЕНИЯ", sub, "Доступ до", until || "");
     html += '<p class="mnote">Всё открыто до этой даты. Дальше списаний не будет и доступ закроется.</p>';
-    html += '<button type="button" class="sub-primary" id="sub-renew">Включить продление</button>';
+    // sub.resume (17.12.2026): правило WayForPay на паузе, включается без карты и без списания сейчас.
+    // Дату и сумму печатаем ДО нажатия: она соглашается на конкретное списание. Нет resume - касса, как раньше.
+    const resumeWords = sub.resume && sub.resume.next_payment_at ? fmtDayMonth(sub.resume.next_payment_at) : "";
+    if (resumeWords) {
+      html += '<p class="mnote">Если включишь продление, ' + resumeWords + (price ? " спишется " + escapeHtml(price) : " подписка продлится") +
+        '. Сейчас платить и вводить карту не нужно.</p>';
+      wireResume = true;
+    }
+    html += '<button type="button" class="sub-primary" id="sub-renew">Включить продление</button>' +
+      '<div class="sub-result" id="sub-resume-result" hidden></div>';
     html += rowsHtml([
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
       ["Способ оплаты", payMethod],
       left != null ? ["Осталось", plurDaysLeft(left)] : null
     ]);
     html += inclHtml(untilWords ? "Что потеряешь после " + untilWords : "Что потеряешь");
-    wireRenew = true;
+    wireRenew = !wireResume;
   } else {
     // АКТИВНА.
     html += memcardHtml("ok", "АКТИВНА", sub, "Действует до", until || "");
@@ -3463,6 +3473,35 @@ function renderSubscription(sub) {
     if (ob) ob.addEventListener("click", renewOnceFromSubscription);
   }
   if (wireCancel) wireCancelFlow(sub);
+  if (wireResume) wireResumeFlow();
+}
+
+// «Включить продление» для WayForPay на паузе. Без автоповтора: это действие с деньгами. Вышло - перечитываем
+// экран с сервера. Касса отказала (need_checkout) - обычная оплата. Сбой - говорим, что ничего не включилось.
+function wireResumeFlow() {
+  const btn = document.getElementById("sub-renew");
+  const result = document.getElementById("sub-resume-result");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; btn.textContent = "Включаем…";
+    if (result) result.hidden = true;
+    const token = await getToken();
+    if (!token) { routeHomeOrCheckout(); return; }
+    const r = await sbFetch(RESUME_SUB_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    }, { timeoutMs: 35000 });
+    const data = r.data || {};
+    if (r.state === "ok" && data.ok) { openSubscription(); return; }
+    if (data.result === "need_checkout") { hideContentViews(); checkoutBackTo = "subscription"; showCheckout(); return; }
+    btn.disabled = false; btn.textContent = "Включить продление";
+    if (result) {
+      result.innerHTML = '<div class="sub-status-sub sub-status-warn">' + (r.state === "unreachable"
+        ? "Нет ответа от сервера. Обнови экран: там видно, включилось ли продление."
+        : "Не получилось включить, продление пока отключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".") + '</div>';
+      result.hidden = false;
+    }
+  });
 }
 
 // "Продлить на месяц через СБП": касса с её почтой, сразу экран выбора способа с отмеченным СБП.
@@ -3492,10 +3531,11 @@ function wireCancelFlow(sub) {
       const cancelUrl = sub.source === "lava" ? CANCEL_LAVA_URL
         : sub.source === "tribute" ? CANCEL_TRIBUTE_URL : CANCEL_SUB_URL;
       // БЕЗ автоповтора: отключение автопродления - действие, повторять молча нельзя.
+      // Пауза WayForPay - до пяти запросов к кассе подряд, общих 8 с может не хватить.
       const r = await sbFetch(cancelUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-      });
+      }, { timeoutMs: 35000 });
       if (r.state === "unreachable") {
         yes.disabled = false; if (no) no.disabled = false; yes.textContent = "Да, отключить";
         if (result) {
@@ -3508,6 +3548,8 @@ function wireCancelFlow(sub) {
       const data = r.data || {};
       if (res.ok && data.ok) {
         // успех: cancelled / already_cancelled / no_active_recurrent
+        // Правило на паузе (17.12.2026): сразу экран «БЕЗ ПРОДЛЕНИЯ», там же кнопка «Включить продление».
+        if (data.paused) { openSubscription(); return; }
         const untilC = fmtDateDots(data.valid_until || sub.valid_until);
         if (confirmBox) confirmBox.hidden = true;
         if (btn) btn.hidden = true;
