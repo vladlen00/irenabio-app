@@ -14,6 +14,27 @@
      Если сайт уже открыт во вкладке, переход по ссылке меняет только # и страница НЕ перезагружается (роутер стёр бы
      токен молча): тогда кладём токен в sessionStorage и перезагружаем, при загрузке забираем и сразу удаляем. */(function(){var K='irena_reset_tok',R=/^#reset=([A-Za-z0-9_-]{43})$/;try{var m=R.exec(location.hash),t=m?m[1]:sessionStorage.getItem(K);sessionStorage.removeItem(K);if(m)history.replaceState(null,'',location.pathname+location.search);if(t&&/^[A-Za-z0-9_-]{43}$/.test(t))window.__irenaResetToken=t;}catch(e){}function H(){var m=R.exec(location.hash);if(!m)return;try{sessionStorage.setItem(K,m[1]);history.replaceState(null,'',location.pathname+location.search);}catch(e){}location.reload();}window.addEventListener('popstate',H);window.addEventListener('hashchange',H);})();</script>
   <script>(function(){try{document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('irena_theme')==='light')localStorage.removeItem('irena_theme');}catch(e){}})();</script>
+  <!-- РАННИЙ МАЯК КАССЫ (17.12.2026): заход на ?buy=1 (?offer=, ?renew=1) считается ДО стилей и app.js. Разница между
+       buy_open и co_render = сколько женщин ушло, не дождавшись кассы. Почты и IP нет. Номера устройства и сессии
+       те же, что в app.js (funnelSid, funnelDevice, funnelSrc, funnelSrc0): формат ключей менять ВМЕСТЕ.
+       d: buy | offer | renew, хвост .s = на устройстве есть вход (такую может увести домой, а не на кассу). -->
+  <script>(function(){try{
+    var q=new URLSearchParams(location.search),k=q.get('buy')==='1'?'buy':q.get('offer')?'offer':q.get('renew')==='1'?'renew':'';if(!k)return;
+    var L=localStorage,S=sessionStorage,ua=navigator.userAgent||'',day=new Date().toISOString().slice(0,10);
+    function rnd(){return Array.from(crypto.getRandomValues(new Uint8Array(8)),function(b){return b.toString(16).padStart(2,'0')}).join('')}
+    function get(n){try{return JSON.parse(L.getItem(n)||'null')}catch(e){return null}}
+    var src=q.get('src')?q.get('src').slice(0,40):S.getItem('irenabio_src');if(q.get('src'))S.setItem('irenabio_src',src);
+    if(!src){src=/Instagram/.test(ua)?'ig':/Telegram/.test(ua)?'tg':'';if(!src&&document.referrer){var r=new URL(document.referrer).hostname;if(r&&r!==location.hostname)src='ref:'+r}src=src||'direct'}
+    var dv=get('irenabio_did'),s0=get('irenabio_src0'),ok=dv&&dv.id&&/^\d{4}-\d{2}-\d{2}$/.test(dv.first||'');
+    if(!s0||!s0.s){var old=ok&&dv.first<day;s0={s:old?'unk':src,day:old?dv.first:day};L.setItem('irenabio_src0',JSON.stringify(s0))}
+    if(!ok){dv={id:rnd(),first:day};L.setItem('irenabio_did',JSON.stringify(dv))}
+    var sd=get('irenabio_sid');if(!sd||sd.day!==day||!sd.id){sd={id:rnd(),day:day};L.setItem('irenabio_sid',JSON.stringify(sd))}
+    var tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+    var i=q.get('internal');i=i===null?L.getItem('irenabio_internal')==='1':i!=='0';
+    navigator.sendBeacon('https://ir-funnel.diastazzz.workers.dev/e',JSON.stringify({sid:sd.id,ev:'buy_open',src:src,s0:s0.s,
+      d:k+(L.getItem('sb-kjzxrpwqyyjcykwbqskn-auth-token')?'.s':''),did:dv.id,dn:Math.max(0,Math.round((Date.parse(day)-Date.parse(dv.first))/864e5)),
+      i:i?1:0,w:navigator.webdriver?1:0,tz:tz}));
+  }catch(e){}})();</script>
   <title>Женский Биохакинг с Иреной Пол</title>
   <!-- ИКОНКИ. Все PNG намеренно БЕЗ прозрачности: iOS скругляет углы сама, а
        прозрачный PNG на части версий даёт чёрную подложку.
@@ -639,18 +660,6 @@
           </label>
         </fieldset>
 
-        <!-- Почта уже известна (вводила перед попыткой): строка вместо поля, «изменить» открывает поле. -->
-        <p class="co-fail-only co-fail-email" id="co-fail-email" hidden>
-          Доступ придёт на <span class="co-mail-chunk"><strong id="co-fail-email-val"></strong><span class="nowrap" id="co-fail-email-edit-wrap"> &middot;&nbsp;<a href="#" id="co-fail-email-edit">изменить</a></span></span>
-        </p>
-        <label class="field" for="email">
-          <span class="field-label">Твоя почта</span>
-          <input id="email" type="email" inputmode="email" autocomplete="email"
-                 placeholder="твоя@почта.com" autocapitalize="off" spellcheck="false">
-        </label>
-        <p class="field-hint" id="email-hint">Почта нужна, чтобы войти в приложение</p>
-        <p class="field-error" id="email-error" hidden></p>
-
         <!-- ВЫХОД С ЧЕКАУТА ДЛЯ ЗАЛОГИНЕННОЙ (2026-09-10). Женщина без доступа
              (no_account / no_subscription / expired) приходит сюда с живой сессией,
              и до этого блока выходов у неё не было: back спрятан, подвал спрятан,
@@ -664,18 +673,6 @@
           <a href="#" data-session-exit="start" style="color:inherit;text-decoration:underline">Выйти</a>
         </p>
 
-        <!-- ЭХО АДРЕСА вместо второго поля "Повторите почту" (2026-08-28).
-             Опечатка в почте стоит доступа: почта это ЕДИНСТВЕННЫЙ ключ к аккаунту, писем мы
-             не шлём, и ошибка не всплывёт никогда - женщина заплатит, а доступ уедет на
-             несуществующий адрес. Два одинаковых поля решали это дороже, чем нужно: лишнее
-             трение ровно на экране оплаты. Крупная строка ловит взгляд там, где он и так
-             задерживается - прямо перед нажатием кнопки.
-             НЕ УДАЛЯТЬ, не заменив равноценной защитой. Логика - updateEmailEcho в app.js. -->
-        <p class="email-echo" id="email-echo" hidden>
-          <span class="email-echo-label">Доступ привяжем к этому адресу</span>
-          <span class="email-echo-value" id="email-echo-value"></span>
-        </p>
-
         <!-- БЕЛАРУСЬ (05.10.2026): у WayForPay карты Беларуси заблокированы (отказ 1135
              «Blocked country 112»), а через Lava белоруска уже платила успешно. Если часовой пояс
              устройства Europe/Minsk, первой стоит оплата в рублях, евро уходит второй кнопкой.
@@ -687,11 +684,10 @@
         <div class="pay-by" id="pay-by" hidden>
           <p class="pay-by-note">Карты Беларуси: оплата в евро</p>
           <button type="button" class="btn btn-primary" id="btn-pay-rub">Оплатить в рублях</button>
-          <!-- Подсказка на время создания счёта Lava (только Беларусь, onLavaPay из goLavaEuro). -->
-          <p class="pay-hint" id="pay-by-hint" hidden></p>
         </div>
 
-        <button id="btn-pay" class="btn btn-primary" type="submit" data-method="wayforpay">
+        <!-- Кнопки оплаты заказ НЕ создают (17.12.2026): открывают шаг #co-step, заказ - по «Перейти к оплате». -->
+        <button id="btn-pay" class="btn btn-primary" type="button" data-method="wayforpay">
           Оплатить
         </button>
         <!-- Сразу под главной кнопкой (26.11.2026). Видна там же, где абзац про автопродление ниже:
@@ -718,11 +714,35 @@
              нужен applyCountryPay: на устройствах Europe/Minsk и поясов с рублёвыми картами её прячут, там свой блок pay-by.
              26.11.2026: в остальных поясах видна всегда. После неудачи WayForPay Tribute становится
              первой кнопкой в блоке pay-by, а эта прячется, чтобы Tribute не стоял дважды. -->
-        <button type="button" class="btn btn-ghost pay-rub-link" id="to-lava-currency">Оплатить в рублях или по СБП</button>
+        <button type="button" class="btn btn-ghost pay-rub-link" id="to-lava-currency">Другой способ оплаты</button>
         <!-- 11.10.2026: обе кнопки рублей и СБП ведут в Tribute (карта любая, СБП, автопродление).
              Lava осталась тихой ссылкой: евро, PayPal, Apple Pay, карты Мир в рублях.
              26.11.2026: «Резервный способ оплаты» (#pay-other) живёт в нижней строке .pay-docs и виден
              только в состоянии «Оплата не прошла», когда не прошли и WayForPay, и Tribute. -->
+
+        <!-- ШАГ «КУДА ПРИСЛАТЬ ДОСТУП?» (17.12.2026): сначала кнопка оплаты, потом почта. Открывает coStepOpen в
+             app.js на месте кнопок (кнопки прячет класс co-step-on), закрывают ссылка внизу и «назад» браузера. -->
+        <div class="co-step" id="co-step" hidden>
+          <label class="field" for="email">
+            <span class="co-step-t">Куда прислать доступ?</span>
+            <input id="email" type="email" inputmode="email" autocomplete="email"
+                   placeholder="твоя@почта.com" autocapitalize="off" spellcheck="false">
+          </label>
+          <!-- Видна розовая ошибка - серая подсказка спрятана (showEmailError). -->
+          <p class="field-hint" id="email-hint">На неё придёт доступ</p>
+          <p class="field-error" id="email-error" hidden></p>
+          <!-- ЭХО АДРЕСА вместо второго поля "Повторите почту" (2026-08-28).
+               Опечатка в почте стоит доступа: почта это ЕДИНСТВЕННЫЙ ключ к аккаунту, и доступ уедет на
+               чужой или несуществующий адрес. Крупная строка ловит взгляд прямо перед кнопкой.
+               НЕ УДАЛЯТЬ, не заменив равноценной защитой. Логика - updateEmailEcho в app.js. -->
+          <p class="email-echo" id="email-echo" hidden><span class="email-echo-value" id="email-echo-value"></span></p>
+          <!-- Что она увидит на странице оплаты: coStepFill в app.js, у Lava строки нет. -->
+          <p class="co-step-note" id="co-step-note" hidden></p>
+          <button type="submit" class="btn btn-primary" id="btn-go" data-label="Перейти к оплате">Перейти к оплате</button>
+          <!-- Подсказка на время создания счёта Lava (onLavaPay из goLavaEuro). -->
+          <p class="pay-hint" id="pay-by-hint" hidden></p>
+          <p class="co-step-back"><a href="#" id="co-step-back">Назад к выбору оплаты</a></p>
+        </div>
 
         <!-- 16.12.2026: ошибка стоит сразу под кнопками. Ниже теперь отзывы, под ними её не увидели бы. -->
         <p class="form-error" id="form-error" hidden></p>

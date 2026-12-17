@@ -223,9 +223,17 @@ a:hover { text-decoration: underline; }
 .field-hint { color: var(--muted); font-size: 12.5px; line-height: 1.4; margin: 6px 2px 0; }
 .form-error { color: var(--accent-deep); font-size: 14px; margin: 14px 2px 0; text-align: center; }
 
+/* Шаг кассы «Куда прислать доступ?» (17.12.2026). */
+.co-step { scroll-margin-top: 14px; }
+.co-step-t { display: block; margin: 0 0 10px; font-size: 19px; font-weight: 700; line-height: 1.25; text-align: center; color: var(--text); }
+.co-step .field-hint, .co-step .field-error { text-align: center; }
+.co-step-note { margin: 14px 2px 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.co-step .btn-primary { margin-top: 14px; }
+.co-step-back { margin: 14px 0 0; text-align: center; font-size: 14px; }
+.co-step-back a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+
 /* Эхо адреса над кнопкой оплаты. Заменило второе поле "Повторите почту". */
-.email-echo { margin: 16px 0 0; text-align: center; }
-.email-echo-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.email-echo { margin: 4px 0 0; text-align: center; }
 .email-echo-value {
   display: block; font-size: 19px; font-weight: 700; color: var(--text);
   line-height: 1.25; word-break: break-all;   /* длинный адрес не рвёт вёрстку на узком экране */
@@ -268,13 +276,13 @@ a:hover { text-decoration: underline; }
 #view-checkout.co-fail #checkout-guest-login,
 #view-checkout.co-fail .pay-by-note,
 #view-checkout.co-fail .pay-rub-link,
-#view-checkout.co-offer.co-email-known .field,
-#view-checkout.co-offer.co-email-known #email-hint,
-#view-checkout.co-offer.co-email-known #email-echo,
-#view-checkout.co-fail.co-email-known .field,
-#view-checkout.co-fail.co-email-known #email-hint,
-#view-checkout.co-fail.co-email-known #email-echo { display: none !important; }
-#view-checkout.co-offer .co-fail-email:not([hidden]) { display: block; }   /* ?offer= из письма (03.12.2026) */
+#view-checkout.co-step-on #pay-by,
+#view-checkout.co-step-on #btn-pay,
+#view-checkout.co-step-on .pay-cancel-note,
+#view-checkout.co-step-on #co-inapp-note,
+#view-checkout.co-step-on #to-lava-currency,
+#view-checkout.co-step-on #pay-other-wrap,
+#view-checkout.co-step-on #checkout-guest-login { display: none !important; }   /* шаг почты стоит на месте кнопок (17.12.2026) */
 /* Европа после отказа WayForPay (03.12.2026): первой «Попробовать ещё раз» (WayForPay), второй кнопка Tribute
    с обводкой (co-fail-retry). Отказ 1135: строка про банк карты над кнопкой Tribute (co-fail-blocked). */
 #view-checkout.co-fail.co-fail-retry .pay-rub-link:not([hidden]),
@@ -288,14 +296,6 @@ a:hover { text-decoration: underline; }
 #view-checkout .co-inapp.is-fold.is-open .co-inapp-open { display: none; }
 #view-checkout .co-inapp .co-inapp-open a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #view-checkout.co-fail h1 { margin-bottom: 6px; }
-.co-fail-email { margin: 0; text-align: center; font-size: 15px; line-height: 1.5; color: var(--muted); word-break: break-word; }
-.co-fail-email strong { color: var(--text); font-weight: 600; }
-.co-fail-email .nowrap { white-space: nowrap; }
-/* Почта с «· изменить» одним куском (26.11.2026): «на» остаётся на первой строке, кусок целиком
-   уходит на вторую. Не влезает в ширину (длинная почта на 360) - перенос только перед «·»,
-   сам адрес рвётся лишь если он один шире строки. Без text-wrap: balance, иначе «на» уезжает вниз. */
-.co-fail-email .co-mail-chunk { display: inline-block; max-width: 100%; }
-.co-fail-email a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #view-checkout.co-fail #pay-cancel-note { font-size: 12.5px; }
 /* Мелкие центрированные подписи кассы (26.11.2026): ровные переносы, без хвоста в одно-два слова.
    Старые браузеры свойство игнорируют. Строка про СБП (только "rub") стоит отдельно от строки
