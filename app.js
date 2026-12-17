@@ -407,6 +407,15 @@ const FUNNEL_INTERNAL_KEY = "irenabio_internal";
 function funnelInternal() {
   try { return localStorage.getItem(FUNNEL_INTERNAL_KEY) === "1"; } catch (e) { return false; }
 }
+// Метка источника и номер устройства для заказа (17.12.2026): по ним сводка считает оплаты из базы.
+// Почты и имени здесь нет. Наши устройства (?internal=1) метку не шлют. Любой сбой = пусто, оплату не держим.
+function orderMark() {
+  try {
+    if (funnelInternal()) return {};
+    const src = funnelSrc(), did = funnelDevice().did;
+    return Object.assign({}, src ? { src } : {}, did ? { did } : {});
+  } catch (e) { return {}; }
+}
 // once=true: событие уходит один раз за загрузку страницы (витрина, касса перерисовываются часто).
 // Сервер (ir-funnel) сам делит события на гостей, наших (i), автоматику (w, браузер робота) и
 // тестовые прогоны (?src=test...). Наша автоматика ВСЕГДА открывает сайт с ?src=test.
@@ -1386,7 +1395,7 @@ async function goCheckoutSubmit() {
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_CHECKOUT_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount() }),
+    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), ...orderMark() }),
   });
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.invoiceUrl) {
@@ -1616,7 +1625,7 @@ async function goTribute() {
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_TRIBUTE_ORDER_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan, shown_amount: shownAmount() }),
+    body: JSON.stringify({ email, plan: state.plan, shown_amount: shownAmount(), ...orderMark() }),
   }, { timeoutMs: TRIBUTE_ORDER_TIMEOUT_MS });
   const data = r.data || {};
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
@@ -1710,7 +1719,7 @@ async function onLavaPay(ui) {
   // живой прямой маршрут мёртвым (routeFailed). 30 с покрывают Lava (сервер ждёт её 20 с) и базу (5 с).
   const r = await sbFetch(CREATE_LAVA_INVOICE_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: state.email, plan, currency, shown_amount: currency === "EUR" ? shownAmount() : undefined }),
+    body: JSON.stringify({ email: state.email, plan, currency, shown_amount: currency === "EUR" ? shownAmount() : undefined, ...orderMark() }),
   }, { timeoutMs: LAVA_INVOICE_TIMEOUT_MS });
   const data = r.data || {};
   // Цена для неё другая (прежняя или обновилась): обратно на кассу с новой суммой, счёт не создан.
