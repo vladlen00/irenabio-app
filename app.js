@@ -3444,8 +3444,7 @@ function renderSubscription(sub) {
           '<div class="sub-confirm-grip"></div>' +
           '<b class="sub-confirm-title">Отключить автопродление?</b>' +
           '<p class="sub-confirm-text">Доступ останется' + (untilFull ? " до " + untilFull : "") +
-            '. Списаний больше не будет, прогресс и отметки сохранятся. Текущая цена не закрепляется: ' +
-            'при возврате подписка будет по действующему на тот момент тарифу.</p>' +
+            '. Списаний больше не будет, прогресс и отметки сохранятся.</p>' +
           '<button type="button" class="sub-primary" id="sub-confirm-no">Оставить подписку</button>' +
           '<button type="button" class="sub-quiet" id="sub-confirm-yes">Да, отключить</button>' +
         '</div>' +
