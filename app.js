@@ -984,8 +984,22 @@ function emailValid(email) {
 function readCheckoutEmail(method) {
   const email = normalizeEmail(els.email.value);
   if (method) track("pay_try", method);
-  if (!emailValid(email)) { if (method) track("email_bad", method); showEmailError(CO_EMAIL_HINT); els.email.focus(); return null; }
+  if (!emailValid(email)) {
+    const why = emailBadWhy(email);
+    if (method) track("email_bad", method + ":" + why);
+    showEmailError(why === "empty" ? CO_EMAIL_EMPTY : CO_EMAIL_HINT);
+    els.email.focus(); return null;
+  }
   return email;
+}
+// Причина отказа для счётчика (17.12.2026), d = способ:причина. Сам адрес не отправляем.
+// bad_input: браузер не отдаёт значение поля type=email, для нас оно выглядит пустым.
+function emailBadWhy(e) {
+  if (!e) return els.email.validity && els.email.validity.badInput ? "bad_input" : "empty";
+  if (/\s/.test(e)) return "space";
+  if (/[^\x21-\x7e]/.test(e)) return "nonlatin";
+  if (!e.includes("@")) return "no_at";
+  return /@.+\.[a-z]{2,}$/.test(e) ? "other" : "domain";
 }
 
 // Эхо адреса перед оплатой. Показываем НОРМАЛИЗОВАННЫЙ адрес - ровно тот, что уйдёт в заказ
@@ -1020,6 +1034,7 @@ const EMAIL_HINT = "Проверьте адрес почты. Пример: ва
 const RATE_MSG = "Слишком много попыток. Подождите минуту и попробуйте снова.";
 // Касса на «ты» (26.11.2026). Экраны входа, сброса и остальное пока на «вы», их строки выше не трогаем.
 const CO_EMAIL_HINT = "Проверь адрес почты. Пример: твоя@почта.com";
+const CO_EMAIL_EMPTY = "Впиши свою почту, на неё придёт доступ";   // поле пустое (17.12.2026)
 const CO_EMAIL_PAY_HINT = "Проверь адрес почты - платёжная система его не приняла. Пример: твоя@почта.com";
 const CO_RATE_MSG = "Слишком много попыток. Подожди минуту и попробуй снова.";
 const CO_FAIL_MSG = "Не удалось открыть оплату. Попробуй ещё раз.";
