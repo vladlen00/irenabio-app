@@ -17,6 +17,8 @@
   <!-- РАННИЙ МАЯК КАССЫ (17.12.2026): заход на ?buy=1 (?offer=, ?renew=1) считается ДО стилей и app.js. Разница между
        buy_open и co_render = сколько женщин ушло, не дождавшись кассы. Почты и IP нет. Номера устройства и сессии
        те же, что в app.js (funnelSid, funnelDevice, funnelSrc, funnelSrc0): формат ключей менять ВМЕСТЕ.
+       __irDev и __irSid: во встроенном браузере Инстаграма app.js часто не видит записанного здесь localStorage и заводил
+       второй номер за тот же заход (17.12: 31 из 99). Поэтому номера передаются ему и через window.
        d: buy | offer | renew, хвост .s = на устройстве есть вход (такую может увести домой, а не на кассу). -->
   <script>(function(){try{
     var q=new URLSearchParams(location.search),k=q.get('buy')==='1'?'buy':q.get('offer')?'offer':q.get('renew')==='1'?'renew':'';if(!k)return;
@@ -29,6 +31,7 @@
     if(!s0||!s0.s){var old=ok&&dv.first<day;s0={s:old?'unk':src,day:old?dv.first:day};L.setItem('irenabio_src0',JSON.stringify(s0))}
     if(!ok){dv={id:rnd(),first:day};L.setItem('irenabio_did',JSON.stringify(dv))}
     var sd=get('irenabio_sid');if(!sd||sd.day!==day||!sd.id){sd={id:rnd(),day:day};L.setItem('irenabio_sid',JSON.stringify(sd))}
+    window.__irDev=dv;window.__irSid=sd;
     var tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
     var i=q.get('internal');i=i===null?L.getItem('irenabio_internal')==='1':i!=='0';
     navigator.sendBeacon('https://ir-funnel.diastazzz.workers.dev/e',JSON.stringify({sid:sd.id,ev:'buy_open',src:src,s0:s0.s,

@@ -335,6 +335,8 @@ function funnelSid() {
   try {
     const j = JSON.parse(localStorage.getItem("irenabio_sid") || "null");
     if (j && j.day === day && j.id) return j.id;
+    const e = window.__irSid;   // номер раннего маяка этого же захода (index.html)
+    if (e && e.day === day && e.id) { localStorage.setItem("irenabio_sid", JSON.stringify(e)); return e.id; }
     const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
     localStorage.setItem("irenabio_sid", JSON.stringify({ id, day }));
     return id;
@@ -363,7 +365,7 @@ function funnelDevice() {
   try {
     let j = JSON.parse(localStorage.getItem("irenabio_did") || "null");
     if (!j || !j.id || !/^\d{4}-\d{2}-\d{2}$/.test(j.first || "")) {
-      j = { id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""), first: today };
+      j = window.__irDev || { id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""), first: today };
       localStorage.setItem("irenabio_did", JSON.stringify(j));
     }
     return { did: j.id, dn: Math.max(0, Math.round((Date.parse(today) - Date.parse(j.first)) / 86400000)) };
