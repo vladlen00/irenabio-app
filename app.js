@@ -801,8 +801,6 @@ const els = {
   form: document.getElementById("checkout-form"),
   plans: document.getElementById("plans"),
   email: document.getElementById("email"),
-  emailEcho: document.getElementById("email-echo"),          // эхо адреса, см. updateEmailEcho
-  emailEchoValue: document.getElementById("email-echo-value"),
   emailError: document.getElementById("email-error"),
   formError: document.getElementById("form-error"),
   btnPay: document.getElementById("btn-pay"),
@@ -969,7 +967,7 @@ function coFillCancelNote() {
 function coPrefillEmail() {
   if (els.email.readOnly || normalizeEmail(els.email.value)) return;
   const t = readPayTry();
-  if (t && t.email && emailValid(normalizeEmail(t.email))) { els.email.value = t.email; updateEmailEcho(); }
+  if (t && t.email && emailValid(normalizeEmail(t.email))) { els.email.value = t.email; coEmailSync(); }
 }
 
 // ===== ШАГ «КУДА ПРИСЛАТЬ ДОСТУП?» (17.12.2026) =====
@@ -978,22 +976,19 @@ function coPrefillEmail() {
 // m: wfp | tribute | lava (Минск, сразу счёт в евро) | lava_other («Резервный способ оплаты», дальше выбор валюты).
 let coStep = "", coStepLast = "", coStepPushed = false, coStepSkipPop = false;
 const coStepName = (m) => (m === "lava_other" ? "lava" : m);   // имя способа для счётчика
-// Что она увидит на странице оплаты. Сверено с живыми страницами 17.12.2026: у Tribute кнопка «Добавить карту»,
-// потом «Страна банковской карты»; сумму в рублях он до конца формы НЕ показывает, поэтому «спишут», а не «покажут».
-// У WayForPay «13 EUR (637.65 UAH)» и абзац о конвертации.
+// Что она увидит на странице оплаты, одной строкой (19.12.2026). WayForPay показывает «13 EUR (637.65 UAH)», Tribute -
+// евро; рубли Tribute до конца формы НЕ показывает, поэтому «спишут», а не «покажут».
 function coStepNote(m) {
   if (m === "wfp") {
     const p = priceLive().replace(" ", "\u00A0");
-    return "На странице оплаты рядом с " + (p || "ценой в евро") + " будет сумма в гривнах и предупреждение о конвертации. "
-      + "Это нормально: банк спишет около " + (p || "той же суммы в евро") + ".";
+    return "Сумма будет в гривнах" + (p ? ", банк спишет около\u00A0" + p : "");
   }
   if (m !== "tribute") return "";
   const r = payRegion();
   if (r === "") return "Откроется Tribute: подходят карты любых стран, можно платить в рублях.";
   if (r === "by") return "Откроется Tribute. Нажми «Добавить карту» и выбери страну своего банка.";   // карты не рублёвые
   const n = coRubSum();
-  return "Откроется Tribute, там сумма в евро, это нормально. Нажми «Добавить карту» и выбери страну своего банка: спишут в рублях"
-    + (n ? ", около " + n + "\u00A0₽." : ".");
+  return "Сумма будет в евро, спишут " + (n ? "около\u00A0" + n + "\u00A0₽" : "в рублях");
 }
 function coStepFill() {
   const el = document.getElementById("co-step-note");
@@ -1010,7 +1005,7 @@ function coStepOpen(m, quiet) {
   const was = !!coStep;
   coStep = coStepLast = m;
   clearErrors();
-  coPrefillEmail(); updateEmailEcho(); coStepFill(); coGoFree();
+  coPrefillEmail(); coEmailSync(); coStepFill(); coGoFree();
   view.classList.add("co-step-on"); box.hidden = false;
   // Кадр истории: «назад» браузера и свайп закрывают шаг, а не всю кассу.
   if (!was) { try { history.pushState({ sc: "checkout", step: 1 }, "", location.href); coStepPushed = true; } catch (e) {} }
@@ -1037,7 +1032,17 @@ function coStepBack(fromPop) {
   const p = document.getElementById("plans"); if (p) p.scrollIntoView({ block: "center" });
 }
 function coGoBusy(text) { const b = document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
-function coGoFree() { const b = document.getElementById("btn-go"); if (b) { b.disabled = false; b.textContent = b.dataset.label; } }
+function coGoFree() {
+  const b = document.getElementById("btn-go");
+  if (!b) return;
+  b.disabled = false; b.textContent = b.dataset.label;
+  // WayForPay на айфоне и айпаде: вторая строка внутри кнопки (19.12.2026).
+  if (coStep === "wfp" && isAppleMobile()) { const s = document.createElement("small"); s.textContent = "картой или Apple Pay"; b.append(" ", s); }
+}
+// Айпад с «сайтом для компьютера» называет себя маком: выдают касания.
+function isAppleMobile() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
 function coStepGo() {
   const b = document.getElementById("btn-go");
   if (!coStep || (b && b.disabled)) return;   // уже ждём заказ: второй клик дал бы второй заказ
@@ -1062,9 +1067,8 @@ function emailValid(email) {
 }
 
 // Почта на чекауте вводится ОДИН раз. Возвращает нормализованный адрес или null (с показанной
-// ошибкой). Защита от опечатки живёт в updateEmailEcho: адрес показывается крупно прямо над
-// кнопкой оплаты. Не срезать её, не заменив равноценной - почта это единственный ключ к
-// аккаунту, писем мы не шлём, и ошибка не всплывёт никогда (коммент у #email-echo).
+// ошибкой). Защита от опечатки в домене - coTypoFor. Не срезать её, не заменив равноценной:
+// почта это единственный ключ к аккаунту (коммент у #co-typo).
 // Счётчик: pay_try - нажата кнопка оплаты (coStepOpen), co_go - «Перейти к оплате», отказ проверки почты -
 // email_bad, pay_click - «Перейти к оплате» с верной почтой.
 function readCheckoutEmail(method) {
@@ -1072,6 +1076,7 @@ function readCheckoutEmail(method) {
   if (!emailValid(email)) {
     const why = emailBadWhy(email);
     if (method) track("email_bad", method + ":" + why);
+    coTypoPaint(coTypoFor(els.email.value));   // «anna@gmail»: рядом с ошибкой сразу и подсказка
     showEmailError(why === "empty" ? CO_EMAIL_EMPTY : CO_EMAIL_HINT);
     els.email.focus(); return null;
   }
@@ -1087,20 +1092,83 @@ function emailBadWhy(e) {
   return /@.+\.[a-z]{2,}$/.test(e) ? "other" : "domain";
 }
 
-// Эхо адреса перед оплатой. Показываем НОРМАЛИЗОВАННЫЙ адрес - ровно тот, что уйдёт в заказ
-// и станет логином. Появление строки само по себе сигнал "адрес принят".
-function updateEmailEcho() {
-  if (!els.emailEcho || !els.emailEchoValue) return;
-  const email = normalizeEmail(els.email.value);
-  const ok = emailValid(email) && !els.email.readOnly;   // почту сессии не правят: опечатки нет, адрес уже в поле
-  els.emailEchoValue.textContent = ok ? email : "";
-  els.emailEcho.hidden = !ok;
-  coHintSync();
+// ОПЕЧАТКА В ДОМЕНЕ (19.12.2026, вместо крупного повтора адреса): «Может, gmail.com? Исправить» под полем.
+const CO_DOMAINS = ["gmail.com", "mail.ru", "yandex.ru", "ya.ru", "icloud.com", "ukr.net", "outlook.com", "hotmail.com",
+  "yahoo.com", "rambler.ru", "bk.ru", "inbox.ru", "list.ru", "i.ua", "meta.ua"];
+// Настоящие почты, похожие на частые: о них молчим.
+const CO_DOMAINS_OK = new Set(["mail.com", "email.com", "ymail.com", "gmx.com", "mail.ua", "mail.by", "mail.kz", "mail.de", "mail.ee",
+  "email.ua", "inbox.lv", "inbox.lt", "inbox.eu", "inbox.com", "yandex.com", "yandex.by", "yandex.kz", "yandex.ua", "yandex.eu", "rambler.ua"]);
+// Сколько правок между строками: замена, пропуск, лишняя буква, две соседние местами.
+function editDist(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
 }
-// «На неё придёт доступ» видна, только пока нет ни ошибки, ни эха адреса: двух строк об одном не бывает.
+// Домен, который она, похоже, имела в виду, или "". Адрес сессии не правят, там опечатки нет.
+function coTypoFor(raw) {
+  const e = normalizeEmail(raw), at = e.lastIndexOf("@"), dom = e.slice(at + 1);
+  if (at < 1 || !dom || els.email.readOnly || CO_DOMAINS.includes(dom) || CO_DOMAINS_OK.has(dom)) return "";
+  const dot = dom.indexOf("."), name = dot < 0 ? dom : dom.slice(0, dot), tld = dot < 0 ? "" : dom.slice(dot + 1);
+  let best = "", bestN = 9;
+  for (const x of CO_DOMAINS) {
+    const [xn, xt] = x.split(".");
+    let n;
+    if (name === xn) {
+      // Имя верное, хвост нет. У gmail и icloud хвост один на весь мир; у yahoo, outlook и других есть свои в разных странах.
+      n = !tld || xn === "gmail" || xn === "icloud" ? 0 : editDist(tld, xt);
+      if (n > 1) continue;
+    } else {
+      n = editDist(dom, x);
+      if (n > (x.length < 7 ? 0 : x.length < 9 ? 1 : 2)) continue;   // короткие (ya.ru, i.ua) похожи на слишком многое
+    }
+    if (n < bestN) { best = x; bestN = n; }
+  }
+  return best;
+}
+let coTypoTimer = 0;
+function coTypoPaint(dom) {
+  clearTimeout(coTypoTimer);
+  const el = document.getElementById("co-typo"), b = document.getElementById("co-typo-dom");
+  if (!el || !b) return;
+  const show = !!dom && !!coStep;
+  b.textContent = show ? dom : ""; el.hidden = !show;
+  coHintSync();
+  if (show) track("co_typo", coStepName(coStep), true);   // ни адреса, ни домена в счётчик не шлём
+}
+// Пока печатает, ждём паузу: иначе подсказка мигала бы на каждой букве. «gmail.co» - начало «gmail.com», ждём дольше.
+function coTypoTyping(e) {
+  const dom = coTypoFor(els.email.value), b = document.getElementById("co-typo-dom");
+  if (b && dom && b.textContent === dom) { clearTimeout(coTypoTimer); return; }
+  coTypoPaint("");
+  if (!dom) return;
+  const typed = /^(insertText|insertCompositionText|delete)/.test((e && e.inputType) || "");
+  if (!typed) { coTypoPaint(dom); return; }   // вставила или подставил браузер
+  const v = normalizeEmail(els.email.value), part = v.slice(v.lastIndexOf("@") + 1);
+  coTypoTimer = setTimeout(() => coTypoPaint(coTypoFor(els.email.value)), CO_DOMAINS.some((x) => x.startsWith(part)) ? 1500 : 400);
+}
+function coTypoFix() {
+  const dom = coTypoFor(els.email.value), v = els.email.value.trim();
+  if (!dom) { coTypoPaint(""); return; }
+  els.email.value = v.slice(0, v.lastIndexOf("@") + 1) + dom;
+  track("co_typo_fix", coStepName(coStep), true);
+  showEmailError(""); coTypoPaint("");
+  if (emailValid(normalizeEmail(els.email.value))) track("co_email", "", true);
+}
+// Почту поставил код, а не она: сверить сразу.
+function coEmailSync() { coTypoPaint(coTypoFor(els.email.value)); }
+// «На неё придёт доступ» видна, пока адреса нет и под полем нет другой строки о нём. У «Оплатить картой» и
+// рублей под полем одна строка, про сумму.
 function coHintSync() {
-  const hint = document.getElementById("email-hint");
-  if (hint) hint.hidden = !els.emailError.hidden || !els.emailEcho.hidden;
+  const hint = document.getElementById("email-hint"), typo = document.getElementById("co-typo");
+  if (!hint) return;
+  const ok = emailValid(normalizeEmail(els.email.value)) && !els.email.readOnly;
+  const oneLine = coStep === "wfp" || (coStep === "tribute" && payRegion() === "rub");
+  hint.hidden = oneLine || ok || !els.emailError.hidden || !!(typo && !typo.hidden);
 }
 
 // --- сообщения об ошибке ---
@@ -1993,7 +2061,7 @@ async function wfpUnpaidReturn(order) {
   markPayTry("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet, blocked: lastUnpaidBlocked });
   stripPaidParams();   // иначе перезагрузка снова откроет этот возврат
   els.viewPassword.hidden = true;
-  if (t.email && els.email && !els.email.readOnly) { els.email.value = t.email; updateEmailEcho(); }
+  if (t.email && els.email && !els.email.readOnly) { els.email.value = t.email; coEmailSync(); }
   if (sb && hasStoredSession()) showCheckout(); else scGoCheckout("wfp_unpaid");
   return true;
 }
@@ -2269,6 +2337,9 @@ els.form.addEventListener("submit", (e) => {
     coStepOpen(payRegion() !== "by" || (fb && fb.next === "tribute") ? "tribute" : "lava");
   });
   bind("co-step-back", () => coStepBack());
+  bind("co-typo-fix", coTypoFix);
+  // Палец уже на кнопке: подсказка не должна выскочить и сдвинуть её из-под него.
+  const go = document.getElementById("btn-go"); if (go) go.addEventListener("pointerdown", () => clearTimeout(coTypoTimer));
   bind("checkout-back", () => {
     if (coStep) { coStepBack(); return; }   // с шага почты - к кнопкам, а не прочь с кассы
     // В состоянии «Оплата не прошла» «Назад» ведёт на обычную кассу (26.11.2026).
@@ -2299,11 +2370,11 @@ els.form.addEventListener("submit", (e) => {
 }
 // co_email (25.11.2026): шаг кассы «почта введена» - поле впервые стало верным адресом. Раз за
 // загрузку страницы. Восстановленное браузером значение не считаем: его не вводили.
-els.email.addEventListener("input", () => {
-  showEmailError(""); updateEmailEcho();
+els.email.addEventListener("input", (e) => {
+  showEmailError(""); coTypoTyping(e);
   if (emailValid(normalizeEmail(els.email.value))) track("co_email", "", true);
 });
-updateEmailEcho();   // браузер мог восстановить значение поля при перезагрузке
+coEmailSync();   // браузер мог восстановить значение поля при перезагрузке
 
 // слушатели экрана пароля
 // <form> (18.10.2026): кнопка отправляет форму, onEnter тот же. Enter в полях - через
@@ -2590,13 +2661,10 @@ function lockCheckoutEmail(email) {
     els.email.value = email;
     els.email.readOnly = true;
     showEmailError("");
-    // Эхо адреса ловит опечатку; в закрытом поле опечатка невозможна, а адрес уже
-    // стоит и в поле, и в строке "Вы вошли как". Третий повтор только шумит.
-    if (els.emailEcho) els.emailEcho.hidden = true;
   } else {
     els.email.readOnly = false;
-    updateEmailEcho();
   }
+  coEmailSync();
 }
 // Выход по ссылке с data-session-exit: "login" -> экран входа (сменить почту),
 // "start" -> стартовый экран. Тот же signOut, что и в меню дома.
@@ -5891,7 +5959,7 @@ async function loadOffer() {
     }
     offerState = { price: { amount: Number(d.price.amount), currency: d.price.currency || "EUR" }, grp: String(d.grp || "") };
     setKeptPrice(offerState.price);
-    if (els.email && !els.email.readOnly && !normalizeEmail(els.email.value) && d.email) { els.email.value = d.email; updateEmailEcho(); }
+    if (els.email && !els.email.readOnly && !normalizeEmail(els.email.value) && d.email) { els.email.value = d.email; coEmailSync(); }
     track("offer_open", offerState.grp);
     try { applyCountryPay(); } catch (e) {}
     try { checkoutFillPrice(); } catch (e) {}
@@ -7834,7 +7902,7 @@ if (window.__irenaResetToken) {
   if (payRegion() === "by") {
     // Беларусь платила Lava EUR прямо с кассы: касса уже в состоянии «Оплата не прошла» с Tribute, почта из метки.
   } else if (r && r.email) {
-    els.email.value = r.email; updateEmailEcho();
+    els.email.value = r.email; coEmailSync();
     state.email = r.email; state.method = "lava";
     showLavaCurrency();
     const err = document.getElementById("lavacur-error");

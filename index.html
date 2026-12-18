@@ -593,6 +593,13 @@
       <!-- Кнопка видна ТОЛЬКО когда есть куда вернуться (пришли изнутри приложения).
            При заходе по прямой ссылке снаружи showCheckout её прячет. -->
       <div class="pay-back" id="checkout-back" role="button" aria-label="Назад" hidden><i class="ti ti-arrow-left"></i><span>Назад</span></div>
+      <!-- Веер из трёх экранов приложения (19.12.2026). loading="lazy": секция кассы скрыта, и на витрине картинки не
+           качаются, грузятся при показе кассы. Место держит .co-fan в style.css. Замена картинки = новое ?v=. -->
+      <div class="co-fan" id="co-fan" aria-hidden="true">
+        <div class="co-fan-f is-l"><img src="assets/veer/podruzhka.webp?v=1" width="270" height="584" alt="" loading="lazy" decoding="async"></div>
+        <div class="co-fan-f is-c"><img src="assets/veer/workout.webp?v=1" width="270" height="314" alt="" loading="lazy" decoding="async"></div>
+        <div class="co-fan-f is-r"><img src="assets/veer/studio.webp?v=1" width="270" height="318" alt="" loading="lazy" decoding="async"></div>
+      </div>
       <h1 id="co-title">Открой доступ к приложению</h1>
       <!-- Состояние «Оплата не прошла» (26.11.2026): класс co-fail на #view-checkout ставит applyCountryPay.
            Элементы .co-fail-only видны только в нём, лишнее прячет style.css. -->
@@ -732,14 +739,13 @@
             <input id="email" type="email" inputmode="email" autocomplete="email"
                    placeholder="твоя@почта.com" autocapitalize="off" spellcheck="false">
           </label>
-          <!-- Видна розовая ошибка или эхо адреса - серая подсказка спрятана (coHintSync). -->
+          <!-- Когда серая подсказка спрятана, решает coHintSync. -->
           <p class="field-hint" id="email-hint">На неё придёт доступ</p>
           <p class="field-error" id="email-error" hidden></p>
-          <!-- ЭХО АДРЕСА вместо второго поля "Повторите почту" (2026-08-28).
-               Опечатка в почте стоит доступа: почта это ЕДИНСТВЕННЫЙ ключ к аккаунту, и доступ уедет на
-               чужой или несуществующий адрес. Крупная строка ловит взгляд прямо перед кнопкой.
-               НЕ УДАЛЯТЬ, не заменив равноценной защитой. Логика - updateEmailEcho в app.js. -->
-          <p class="email-echo" id="email-echo" hidden><span class="email-echo-label">Доступ придёт на:</span><span class="email-echo-value" id="email-echo-value"></span></p>
+          <!-- ЗАЩИТА ОТ ОПЕЧАТКИ в домене (19.12.2026, вместо крупного повтора адреса). Почта - единственный ключ к
+               аккаунту, доступ уехал бы на чужой адрес. НЕ УДАЛЯТЬ, не заменив равноценной защитой. Логика - coTypoFor
+               в app.js. Платить не мешает. -->
+          <p class="co-typo" id="co-typo" role="status" hidden>Может, <b id="co-typo-dom"></b>?<button type="button" id="co-typo-fix">Исправить</button></p>
           <!-- Что она увидит на странице оплаты: coStepFill в app.js, у Lava строки нет. -->
           <p class="co-step-note" id="co-step-note" hidden></p>
           <!-- Её прежняя цена (17.12.2026): сервер узнаёт её по почте, поэтому строка встаёт на самом шаге. -->

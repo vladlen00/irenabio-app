@@ -236,22 +236,20 @@ a:hover { text-decoration: underline; }
 
 /* Шаг кассы «Куда прислать доступ?» (17.12.2026). */
 .co-step { scroll-margin-top: 14px; }
-.co-step-t { display: block; margin: 0 0 10px; font-size: 19px; font-weight: 700; line-height: 1.25; text-align: center; color: var(--text); }
+.co-step-t { display: block; margin: 0 0 12px; font-size: 19px; font-weight: 700; line-height: 1.25; text-align: center; color: var(--text); }
 .co-step .field-hint, .co-step .field-error { text-align: center; }
-.co-step-note { margin: 14px 2px 0; text-align: center; font-size: 13px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.co-step-note { margin: 12px 2px 0; text-align: center; font-size: 13.5px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
 .co-step-kept { margin: 12px 0 0; text-align: center; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: #9fe0b0; }
 #view-checkout.co-step-on .price-notice-co.is-kept { display: none; }   /* на шаге о прежней цене говорит #co-step-kept */
-.co-step .btn-primary { margin-top: 14px; }
-.co-step-back { margin: 14px 0 0; text-align: center; font-size: 14px; }
+.co-step .btn-primary { margin-top: 18px; }
+#btn-go:has(small) { padding-top: 10px; padding-bottom: 10px; line-height: 1.25; }
+#btn-go small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 500; opacity: .85; }
+.co-typo { margin: 9px 0 0; text-align: center; font-size: 14px; line-height: 1.4; color: #f2c2cd; }
+.co-typo b { font-weight: 700; color: var(--accent); }
+.co-typo button { margin: -8px 0 -8px -4px; padding: 8px; border: 0; background: none; font-size: inherit; color: var(--text);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.co-step-back { margin: 16px 0 0; text-align: center; font-size: 14px; }
 .co-step-back a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-
-/* Эхо адреса над кнопкой оплаты. Заменило второе поле "Повторите почту". */
-.email-echo { margin: 6px 0 0; text-align: center; }
-.email-echo-label { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
-.email-echo-value {
-  display: block; font-size: 19px; font-weight: 700; color: var(--text);
-  line-height: 1.25; word-break: break-all;   /* длинный адрес не рвёт вёрстку на узком экране */
-}
 
 /* Кнопки */
 .btn {
@@ -1515,6 +1513,19 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
             background: rgba(10,6,14,.55); border: 1px solid rgba(255,255,255,.18); color: #EDE3EA; font-size: 15px; }
 .trc:active { border-color: var(--accent); }
 .trc + .lock-cta { margin-top: 18px; }
+
+/* Веер экранов приложения над заголовком кассы (19.12.2026). Высота задана: картинки ничего не сдвигают.
+   Боковые телефоны считаются от центра, поэтому веер одинаков на узком экране и в колонке компьютера. */
+.co-fan { position: relative; height: 196px; margin: -16px -16px 12px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 70px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 70px), transparent); }
+.co-fan-f { position: absolute; top: 34px; width: 112px; height: 240px; border: 3px solid #2e2733; border-radius: 20px; overflow: hidden;
+  background: #0b080c; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.co-fan-f img { display: block; width: 100%; height: auto; }
+.co-fan-f.is-l { left: calc(50% - 149px); transform: rotate(-7deg); }
+.co-fan-f.is-r { right: calc(50% - 149px); transform: rotate(7deg); }
+.co-fan-f.is-c { top: 8px; left: calc(50% - 66px); z-index: 1; width: 132px; height: 260px; border-color: #3a3140; }
+.pay-back:not([hidden]) + .co-fan { margin-top: -8px; }
+#view-checkout.co-fail .co-fan { display: none; }
 
 /* Касса 16.12.2026: «Что внутри:», плашка тренировок, список, отзывы под кнопками. */
 /* Заголовок строго в одну строку: 24px, на узких экранах меньше. Экраны «Оплата не прошла» - как были. */
