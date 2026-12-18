@@ -2458,6 +2458,7 @@ els.form.addEventListener("submit", (e) => {
 // загрузку страницы. Восстановленное браузером значение не считаем: его не вводили.
 els.email.addEventListener("input", (e) => {
   showEmailError(""); coTypoTyping(e);
+  if (coStep && els.email.value.trim()) track("co_type", coStepName(coStep), true);   // начала вводить: только способ, без адреса
   if (emailValid(normalizeEmail(els.email.value))) track("co_email", "", true);
 });
 coEmailSync();   // браузер мог восстановить значение поля при перезагрузке
