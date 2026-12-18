@@ -969,8 +969,8 @@ function coFillCancelNote() {
 // Почта, которую она уже вводила перед неудачной попыткой: ставим в поле шага «Куда прислать доступ?» сразу.
 function coPrefillEmail() {
   if (els.email.readOnly || normalizeEmail(els.email.value)) return;
-  const t = readPayTry();
-  if (t && t.email && emailValid(normalizeEmail(t.email))) { els.email.value = t.email; coEmailSync(); }
+  const e = [lastEmail(), (readPayTry() || {}).email].map(normalizeEmail).find(emailValid);
+  if (e) { els.email.value = e; coEmailSync(); }
 }
 
 // ===== ШАГ «КУДА ПРИСЛАТЬ ДОСТУП?» (17.12.2026) =====
@@ -1137,9 +1137,19 @@ function coBarSync() {
 })();
 
 // --- email ---
+// Пробелов в адресе не бывает, в том числе невидимых из вставленного текста: убираем сами, без ошибки (19.12.2026).
+const EMAIL_SPACES = /[\s\u200B-\u200D\u2060\uFEFF]+/g;
 function normalizeEmail(raw) {
-  return String(raw || "").trim().toLowerCase();
+  return String(raw || "").replace(EMAIL_SPACES, "").toLowerCase();
 }
+// Последняя почта, введённая на этом устройстве (касса, вход): касса подставит её сама. Выход из аккаунта стирает.
+const LAST_EMAIL_KEY = "irenabio_last_email";
+function rememberEmail(raw) {
+  const e = normalizeEmail(raw);
+  try { if (emailValid(e)) localStorage.setItem(LAST_EMAIL_KEY, e); } catch (x) {}
+}
+function forgetEmail() { try { localStorage.removeItem(LAST_EMAIL_KEY); } catch (x) {} }
+function lastEmail() { try { return localStorage.getItem(LAST_EMAIL_KEY) || ""; } catch (x) { return ""; } }
 // ASCII-подмножество. Прежний /^[^\s@]+@[^\s@]+\.[^\s@]+$/ пропускал КИРИЛЛИЦУ, а Lava такой
 // адрес отбивает (400 "does not match email format") - женщина доходила до экрана оплаты и
 // упиралась в тупик. WayForPay при этом тот же адрес принимает, то есть платёжки расходились.
@@ -1159,6 +1169,7 @@ function emailValid(email) {
 // email_bad, pay_click - «Перейти к оплате» с верной почтой.
 function readCheckoutEmail(method) {
   const email = normalizeEmail(els.email.value);
+  if (els.email.value.toLowerCase() !== email) els.email.value = email;
   if (!emailValid(email)) {
     const why = emailBadWhy(email);
     if (method) track("email_bad", method + ":" + why);
@@ -1168,6 +1179,7 @@ function readCheckoutEmail(method) {
     if (r.top < 0 || r.bottom > window.innerHeight) document.getElementById("co-step").scrollIntoView({ block: "start" });
     els.email.focus(); return null;
   }
+  rememberEmail(email);
   return email;
 }
 // Причина отказа для счётчика (17.12.2026), d = способ:причина. Сам адрес не отправляем.
@@ -1240,7 +1252,7 @@ function coTypoTyping(e) {
   coTypoTimer = setTimeout(() => coTypoPaint(coTypoFor(els.email.value)), CO_DOMAINS.some((x) => x.startsWith(part)) ? 1500 : 400);
 }
 function coTypoFix() {
-  const dom = coTypoFor(els.email.value), v = els.email.value.trim();
+  const dom = coTypoFor(els.email.value), v = els.email.value.replace(EMAIL_SPACES, "");
   if (!dom) { coTypoPaint(""); return; }
   els.email.value = v.slice(0, v.lastIndexOf("@") + 1) + dom;
   track("co_typo_fix", coStepName(coStep), true);
@@ -1405,6 +1417,8 @@ function isAuthNetworkError(err) {
 function hasStoredSession() {
   try { return !!localStorage.getItem("sb-" + PROJECT_REF + "-auth-token"); } catch (e) { return false; }
 }
+// Почта из входа - сразу при загрузке: протухший вход supabase-js стирает сам, и касса осталась бы без её адреса.
+try { rememberEmail(JSON.parse(localStorage.getItem("sb-" + PROJECT_REF + "-auth-token")).user.email); } catch (e) {}
 // Гонка промиса с таймером. Промис не отменяется (его некому отменять), но ждать
 // его дольше срока мы перестаём.
 const SESSION_TIMEOUT_MS = 8000;
@@ -2456,10 +2470,16 @@ els.form.addEventListener("submit", (e) => {
 }
 // co_email (25.11.2026): шаг кассы «почта введена» - поле впервые стало верным адресом. Раз за
 // загрузку страницы. Восстановленное браузером значение не считаем: его не вводили.
+// Пробел с клавиатуры не пускаем вовсе: так курсор не прыгает. Вставку и подсказку телефона чистим после.
+els.email.addEventListener("beforeinput", (e) => {
+  if (e.data && !e.isComposing && !e.data.replace(EMAIL_SPACES, "")) e.preventDefault();
+});
 els.email.addEventListener("input", (e) => {
+  const clean = els.email.value.replace(EMAIL_SPACES, "");
+  if (!e.isComposing && clean !== els.email.value) els.email.value = clean;   // в наборе слова (Андроид) не трогаем, уберёт проверка
   showEmailError(""); coTypoTyping(e);
   if (coStep && els.email.value.trim()) track("co_type", coStepName(coStep), true);   // начала вводить: только способ, без адреса
-  if (emailValid(normalizeEmail(els.email.value))) track("co_email", "", true);
+  if (emailValid(normalizeEmail(els.email.value))) { track("co_email", "", true); rememberEmail(els.email.value); }
 });
 coEmailSync();   // браузер мог восстановить значение поля при перезагрузке
 
@@ -2747,6 +2767,7 @@ function lockCheckoutEmail(email) {
   if (email) {
     els.email.value = email;
     els.email.readOnly = true;
+    rememberEmail(email);
     showEmailError("");
   } else {
     els.email.readOnly = false;
@@ -2757,6 +2778,7 @@ function lockCheckoutEmail(email) {
 // "start" -> стартовый экран. Тот же signOut, что и в меню дома.
 async function sessionExit(target) {
   try { if (sb) await sb.auth.signOut(); } catch (e) {}
+  forgetEmail();
   setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
   setCoSubGrace(false);
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
@@ -3319,6 +3341,7 @@ if (homeEls.supportBtn) {
     e.stopPropagation();
     close();
     try { if (sb) await sb.auth.signOut(); } catch {}
+    forgetEmail();
     showStart();   // выход -> стартовый экран (Войти/Оформить); токен сессии снят signOut'ом
   });
   document.addEventListener("click", (e) => { if (!panel.hidden && !wrap.contains(e.target)) close(); });
@@ -5654,6 +5677,7 @@ async function doLogin() {
     return;
   }
   if (!emailValid(email)) { showLoginError(EMAIL_HINT); document.getElementById("login-email").focus(); return; }
+  rememberEmail(email);
   if (password.length < 1) { showLoginError("Введите пароль."); document.getElementById("login-password").focus(); return; }
   if (!sb) { showLoginError("Не удалось загрузить вход. Обновите страницу."); return; }
   btn.disabled = true; btn.textContent = "Входим...";
