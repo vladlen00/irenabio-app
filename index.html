@@ -799,6 +799,10 @@
           <a href="https://irenabio.com/refund.html" target="_blank" rel="noopener">Возврат</a>
         </p>
       </form>
+
+      <!-- НИЖНЯЯ КНОПКА (19.12.2026): видна, только пока основной кнопки оплаты нет на экране. Текст и действие берёт
+           у неё же, логика - coBarWatch в app.js. На «Оплата не прошла» спрятана (style.css). -->
+      <div class="co-bar" id="co-bar"><button type="button" class="btn btn-primary" id="co-bar-btn"></button></div>
     </section>
 
     <!-- ЭКРАН 2: другой способ оплаты (Lava) - выбор валюты. Почта/тариф перенесены с экрана 1. -->

@@ -920,6 +920,7 @@ function checkoutFillPrice() {
     card.hidden = false;
   }
   coFillRub();
+  coBarPaint();
   coStepFill();   // цена могла приехать, когда шаг почты уже открыт
   const btn = els.btnPay;
   if (btn) {
@@ -998,10 +999,12 @@ function coStepFill() {
   const k = document.getElementById("co-step-kept");
   if (k) { k.textContent = keptPriceOv ? "Твоя цена сохраняется: " + priceLive().replace(" ", "\u00A0") + "\u00A0/мес" : ""; k.hidden = !keptPriceOv; }
 }
-function coStepOpen(m, quiet) {
+// via: "main" | "bar" - основная или нижняя кнопка (для счётчика), у других способов пусто.
+const coVia = (m, via) => coStepName(m) + (via ? ":" + via : "");
+function coStepOpen(m, quiet, via) {
   const box = document.getElementById("co-step"), view = els.viewCheckout;
   if (!box || !view) return;
-  if (!quiet) track("pay_try", coStepName(m));
+  if (!quiet) track("pay_try", coVia(m, via));
   const was = !!coStep;
   coStep = coStepLast = m;
   clearErrors();
@@ -1012,6 +1015,7 @@ function coStepOpen(m, quiet) {
   // Фокус строго внутри нажатия, иначе iPhone не откроет клавиатуру. Почту сессии не правят - клавиатура не нужна.
   if (!els.email.readOnly) els.email.focus({ preventScroll: true });
   box.scrollIntoView({ block: "start" });
+  coBarWatch();
 }
 // keepHistory: кадр шага уже снят («назад» браузера) или касса перерисовывается целиком.
 function coStepClose(keepHistory) {
@@ -1024,6 +1028,7 @@ function coStepClose(keepHistory) {
   coGoFree();
   if (coStepPushed && !keepHistory) { coStepSkipPop = true; try { history.back(); } catch (e) { coStepSkipPop = false; } }
   coStepPushed = false;
+  coBarWatch();
 }
 // К кнопкам: ссылка «Назад к выбору оплаты», «назад» браузера, новая цена, оплата не открылась.
 function coStepBack(fromPop) {
@@ -1043,12 +1048,91 @@ function coGoFree() {
 function isAppleMobile() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
-function coStepGo() {
+function coStepGo(via) {
   const b = document.getElementById("btn-go");
   if (!coStep || (b && b.disabled)) return;   // уже ждём заказ: второй клик дал бы второй заказ
-  track("co_go", coStepName(coStep));
+  track("co_go", coVia(coStep, via || "main"));
   ({ wfp: goCheckoutSubmit, tribute: goTribute, lava: goLavaEuro, lava_other: goLavaCurrency })[coStep]();
 }
+
+// Основная кнопка кассы: "" - WayForPay, "rub" - Tribute, "by" - Lava EUR (после неудачи Lava - Tribute).
+function coMainPay(via) {
+  if (payRegion() === "") { coStepOpen("wfp", false, via); return; }
+  coRubPay(via);
+}
+function coRubPay(via) {
+  const fb = coFailState();
+  coStepOpen(payRegion() !== "by" || (fb && fb.next === "tribute") ? "tribute" : "lava", false, via);
+}
+
+// ===== НИЖНЯЯ КНОПКА КАССЫ (19.12.2026) =====
+// Видна, когда основной кнопки (на шаге почты - «Перейти к оплате») нет на экране целиком. Следит IntersectionObserver,
+// без него нижней кнопки просто нет. Текст и «занята» повторяет за основной.
+const coBar = { io: null, mo: null, main: null, off: false, busy: false, used: false, kb: 0 };   // off: основная точно не на экране
+function coBarWatch() {
+  if (coBar.io) coBar.io.disconnect();
+  if (coBar.mo) { if (coBar.mo.takeRecords().length) coBarMirror(); coBar.mo.disconnect(); }
+  coBar.off = false; coBar.busy = false; coBar.used = false;
+  coBar.main = document.getElementById(coStep ? "btn-go" : payRegion() === "" ? "btn-pay" : "btn-pay-rub");
+  coBarPaint(); coBarSync();
+  if (!coBar.main || typeof IntersectionObserver !== "function") return;
+  coBar.io = new IntersectionObserver((es) => {
+    const e = es[es.length - 1];
+    coBar.off = e.boundingClientRect.height > 0 && e.intersectionRatio < 0.99;   // высота 0 - кнопка спрятана, а не за краем
+    coBarSync();
+  }, { threshold: [0, 0.99, 1] });
+  coBar.io.observe(coBar.main);
+  coBar.mo = new MutationObserver(coBarMirror);
+  coBar.mo.observe(coBar.main, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+}
+function coBarMirror() {
+  const was = coBar.busy;
+  coBar.busy = coBar.main.disabled;
+  coBarPaint();
+  // Нажала внизу, а оплата не открылась: ошибка и новая цена стоят у поля, показываем их.
+  if (was && !coBar.busy && coBar.used && coStep) { coBar.used = false; document.getElementById("co-step").scrollIntoView({ block: "start" }); }
+}
+function coBarPaint() {
+  const b = document.getElementById("co-bar-btn"), m = coBar.main;
+  if (!b || !m) return;
+  b.disabled = m.disabled;
+  b.replaceChildren(...[...m.childNodes].map((n) => n.cloneNode(true)));
+  // Цена - только у кнопок способа. В рублёвых поясах «13 €» рядом с «в рублях» сбивала бы.
+  const price = !coStep && !m.disabled && payRegion() !== "rub" ? priceLive().replace(" ", "\u00A0") : "";
+  if (price) b.append(" \u00B7 " + price);
+}
+// Клавиатура открыта = поле почты в фокусе на телефоне. Андроид умеет убрать клавиатуру, не снимая фокус: тогда
+// окно вернулось к полной высоте, и кнопка снова нужна (coBar.kb: 1 - клавиатура была видна, 2 - её убрали).
+function coKeyboard() {
+  return document.activeElement === els.email && !els.email.readOnly && coBar.kb !== 2
+    && !!window.matchMedia && matchMedia("(pointer: coarse)").matches;
+}
+function coBarSync() {
+  const el = document.getElementById("co-bar"), view = els.viewCheckout;
+  if (!el || !view) return;
+  const on = coBar.off && !view.hidden && !view.classList.contains("co-fail") && !coKeyboard();
+  el.classList.toggle("is-on", on);
+  if (on) track("co_bar_show", "", true);
+}
+(function coBarWire() {
+  const b = document.getElementById("co-bar-btn");
+  if (!b) return;
+  b.addEventListener("click", () => {
+    if (!document.getElementById("co-bar").classList.contains("is-on")) return;   // уже гаснет: второе касание подряд
+    if (coStep) { coBar.used = true; coStepGo("bar"); } else coMainPay("bar");
+  });
+  els.email.addEventListener("focus", () => { coBar.kb = 0; coBarSync(); });
+  els.email.addEventListener("blur", coBarSync);
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let full = 0, width = 0;
+  vv.addEventListener("resize", () => {
+    if (vv.width !== width) { width = vv.width; full = 0; }   // повернула телефон
+    full = Math.max(full, vv.height, coBar.kb ? 0 : window.innerHeight);
+    if (vv.height < full - 120) coBar.kb = 1; else if (coBar.kb === 1) coBar.kb = 2;
+    coBarSync();
+  });
+})();
 
 // --- email ---
 function normalizeEmail(raw) {
@@ -1078,6 +1162,8 @@ function readCheckoutEmail(method) {
     if (method) track("email_bad", method + ":" + why);
     coTypoPaint(coTypoFor(els.email.value));   // «anna@gmail»: рядом с ошибкой сразу и подсказка
     showEmailError(why === "empty" ? CO_EMAIL_EMPTY : CO_EMAIL_HINT);
+    const r = els.email.getBoundingClientRect();   // с нижней кнопки поле бывает далеко за краем
+    if (r.top < 0 || r.bottom > window.innerHeight) document.getElementById("co-step").scrollIntoView({ block: "start" });
     els.email.focus(); return null;
   }
   return email;
@@ -1677,6 +1763,7 @@ function applyCountryPay() {
   if (fail) track("co_reserve", fail.t.why || "left", true);
   if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : rubFail ? "rub_card" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
   if (euRetry) track("co_reserve", "wfp_retry", true);
+  coBarWatch();   // основная кнопка могла смениться
 }
 // --- Tribute: карта (любая, включая российские) или СБП, обе с автопродлением ---
 // Заказ создаётся по клику и уходит на оплату в ЭТОЙ вкладке (как Lava). Номер заказа приходит
@@ -2329,13 +2416,10 @@ els.form.addEventListener("submit", (e) => {
 {
   const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", (e) => { e.preventDefault(); fn(e); }); };
   // Кнопки способов только открывают шаг почты (17.12.2026), заказ создаёт coStepGo.
-  bind("btn-pay", () => coStepOpen("wfp"));
+  bind("btn-pay", () => coStepOpen("wfp", false, "main"));
   bind("to-lava-currency", () => coStepOpen("tribute"));   // "": вторая кнопка -> Tribute
   bind("pay-other", () => { track("co_reserve_click", (readPayTry() || {}).why || ""); coStepOpen("lava_other"); }); // «Резервный способ оплаты» -> экран 2 (Lava)
-  bind("btn-pay-rub", () => {   // BY - Lava EUR (после неудачи Lava - Tribute), "rub" и прочие - Tribute
-    const fb = coFailState();
-    coStepOpen(payRegion() !== "by" || (fb && fb.next === "tribute") ? "tribute" : "lava");
-  });
+  bind("btn-pay-rub", () => coRubPay("main"));
   bind("co-step-back", () => coStepBack());
   bind("co-typo-fix", coTypoFix);
   // Палец уже на кнопке: подсказка не должна выскочить и сдвинуть её из-под него.

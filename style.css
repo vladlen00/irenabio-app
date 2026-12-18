@@ -242,8 +242,8 @@ a:hover { text-decoration: underline; }
 .co-step-kept { margin: 12px 0 0; text-align: center; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: #9fe0b0; }
 #view-checkout.co-step-on .price-notice-co.is-kept { display: none; }   /* на шаге о прежней цене говорит #co-step-kept */
 .co-step .btn-primary { margin-top: 18px; }
-#btn-go:has(small) { padding-top: 10px; padding-bottom: 10px; line-height: 1.25; }
-#btn-go small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 500; opacity: .85; }
+#btn-go:has(small), #co-bar-btn:has(small) { padding-top: 10px; padding-bottom: 10px; line-height: 1.25; }
+#btn-go small, #co-bar-btn small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 500; opacity: .85; }
 .co-typo { margin: 9px 0 0; text-align: center; font-size: 14px; line-height: 1.4; color: #f2c2cd; }
 .co-typo b { font-weight: 700; color: var(--accent); }
 .co-typo button { margin: -8px 0 -8px -4px; padding: 8px; border: 0; background: none; font-size: inherit; color: var(--text);
@@ -1526,6 +1526,18 @@ main.checkout:has(> #view-urok:not([hidden])) { padding: 0; max-width: none; }
 .co-fan-f.is-r { right: calc(50% - 149px); transform: rotate(7deg); }
 .co-fan-f.is-c { top: 8px; left: calc(50% - 66px); z-index: 1; width: 132px; height: 260px; border-color: #3a3140; }
 .pay-back:not([hidden]) + .co-fan { margin-top: -8px; }
+/* Нижняя кнопка кассы (19.12.2026). Место под неё внизу страницы держим всегда, чтобы ничего не прыгало. */
+.co-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 55; pointer-events: none;
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(180deg, transparent, var(--bg) 46%); opacity: 0; visibility: hidden; transform: translateY(14px);
+  transition: opacity .22s ease, transform .22s ease, visibility 0s .22s; }
+.co-bar.is-on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.co-bar.is-on .btn { pointer-events: auto; }
+.co-bar .btn { max-width: 460px; margin: 0 auto; white-space: nowrap; }
+body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); padding-bottom: 10px; }   /* над мини-плеером */
+#view-checkout.co-fail .co-bar { display: none; }
+#view-checkout:not(.co-fail) { padding-bottom: 92px; }
+@media (prefers-reduced-motion: reduce) { .co-bar { transition: none; } }
 #view-checkout.co-fail .co-fan { display: none; }
 
 /* Касса 16.12.2026: «Что внутри:», плашка тренировок, список, отзывы под кнопками. */
