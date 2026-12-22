@@ -998,6 +998,9 @@ function coStepFill() {
   if (!el || !coStep) return;
   const t = coStepNote(coStep);
   el.textContent = t; el.hidden = !t;
+  // Подсказка про VPN под «Перейти к оплате» (22.12.2026): только Tribute в рублёвых поясах. Европа и Минск без неё.
+  const v = document.getElementById("co-step-vpn");
+  if (v) v.hidden = !(coStep === "tribute" && payRegion() === "rub");
   const k = document.getElementById("co-step-kept");
   if (k) { k.textContent = keptPriceOv ? "Твоя цена сохраняется: " + priceLive().replace(" ", "\u00A0") + "\u00A0/мес" : ""; k.hidden = !keptPriceOv; }
 }

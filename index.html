@@ -755,6 +755,9 @@
           <!-- Её прежняя цена (17.12.2026): сервер узнаёт её по почте, поэтому строка встаёт на самом шаге. -->
           <p class="co-step-kept" id="co-step-kept" role="status" hidden></p>
           <button type="submit" class="btn btn-primary" id="btn-go" data-label="Перейти к оплате">Перейти к оплате</button>
+          <!-- 22.12.2026, только пояса "rub" и Tribute (coStepFill): через VPN у части женщин не грузится страница банка
+               (3DS Т-Банка, ERR_TIMED_OUT), без VPN оплата сразу прошла. Вид как у строки про сумму. -->
+          <p class="co-step-note" id="co-step-vpn" hidden>Не открывается страница банка?<br>Выключите VPN и попробуйте ещё раз</p>
           <!-- Подсказка на время создания счёта Lava (onLavaPay из goLavaEuro). -->
           <p class="pay-hint" id="pay-by-hint" hidden></p>
           <p class="co-step-back"><a href="#" id="co-step-back">Назад к выбору оплаты</a></p>
@@ -1073,6 +1076,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=246"></script>
+  <script src="app.js?v=247"></script>
 </body>
 </html>
