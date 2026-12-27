@@ -1538,6 +1538,7 @@ function hidePayFlowExtra() {
   // видимой ПОД ними и экраны накладывались друг на друга (поймано аудитом переходов).
   // Здесь - самая широкая точка: hidePayFlowExtra зовут все переходы входа и оплаты.
   const vsub = document.getElementById("view-subscription"); if (vsub) vsub.hidden = true;
+  hideProfile();
   stopPayPoll();
 }
 // Базовое состояние экранов "колонки" (шапка/футер видны, контентные экраны скрыты).
@@ -3308,10 +3309,13 @@ function renderHome(data) {
           : ("активна" + (untilRu ? " до " + untilRu : ""));
   }
 
+  const hello = document.getElementById("home-greeting"), who = data.profile && data.profile.name;
+  if (hello) hello.textContent = who ? "Привет, " + who + "!" : "Привет!";
   renderCare(data, sprint, completedVisible, denom);
 
   homeEls.loading.hidden = true;
   homeEls.content.hidden = false;
+  setTimeout(maybeIntro, 0);   // после переключения экрана: знакомство только поверх видимого дома
   a2hsShow("home");
   window.scrollTo(0, 0);
 }
@@ -3356,6 +3360,155 @@ if (homeEls.supportBtn) {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) close(); });
 })();
 
+// ===================== ПРОФИЛЬ: ИМЯ И ТЕЛЕГРАМ (27.12.2026) =====================
+// Всё необязательно. Ник приводит к одному виду и проверяет сервер (_shared/member-profile.ts), здесь только подсказки.
+// Имя и ник попадают в разметку ТОЛЬКО через textContent и value.
+const PROF_HINT = {
+  phone: "Это похоже на номер телефона. Нужен ник, он начинается с @, например @anna_nik.",
+  invite: "Это ссылка-приглашение. Нужен ник, он начинается с @, например @anna_nik.",
+  format: "Ник выглядит так: @anna_nik. Латинские буквы, цифры и подчёркивание, от 4 знаков.",
+};
+const PROF_NET = "Нет связи с сервером. Проверь интернет и попробуй ещё раз.";
+const PROF_SHOWN_KEY = "irenabio_prof_shown";
+const PROF_NAME = '<label class="field prof-field"><span class="field-label">Как тебя зовут?</span>' +
+  '<input class="prof-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" placeholder="Имя" enterkeyhint="done"></label>';
+const PROF_TG = '<label class="field prof-field"><span class="field-label">Твой Телеграм</span>' +
+  '<input class="prof-tg" type="text" maxlength="120" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="@ник" enterkeyhint="done"></label>' +
+  '<p class="prof-hint" role="alert" hidden></p>' +
+  '<button type="button" class="prof-ask" aria-expanded="false">Нет ника или не знаешь, где он?</button>' +
+  '<div class="prof-box prof-help" hidden><p><b>Где найти.</b> Открой Телеграм, зайди в «Настройки»: ник под твоим именем, начинается с @.</p>' +
+  '<p><b>Ника нет.</b> Там же нажми «Имя пользователя» и придумай его. Или просто напиши нам, и мы найдём тебя по коду.</p>' +
+  '<a class="sub-ghost prof-write" target="_blank" rel="noopener">Написать в поддержку</a><p class="prof-code"></p></div>' +
+  '<div class="prof-box prof-why">Напишем, если <b>не прошла оплата</b> или пропал доступ</div>';
+
+function profCode(root, code) {
+  const a = root.querySelector(".prof-write"), p = root.querySelector(".prof-code");
+  if (!a) return;
+  a.href = "https://t.me/" + SUPPORT.tg + (code ? "?text=" + encodeURIComponent("Здравствуйте! Я из приложения Ирены, мой код " + code) : "");
+  p.textContent = code ? "Твой код: " + code : "";
+}
+function wireProfTg(root, code) {
+  const ask = root.querySelector(".prof-ask"), help = root.querySelector(".prof-help");
+  ask.addEventListener("click", () => { help.hidden = !help.hidden; ask.setAttribute("aria-expanded", String(!help.hidden)); });
+  root.querySelector(".prof-tg").addEventListener("input", () => { root.querySelector(".prof-hint").hidden = true; });
+  profCode(root, code);
+}
+function profHint(root, text) { const h = root.querySelector(".prof-hint"); h.textContent = text; h.hidden = !text; }
+// Свежий профиль на главную без похода за всем домом.
+function profToHome(d, card) {
+  if (!homeData) return;
+  homeData.profile = Object.assign({}, homeData.profile, { name: d.name || null, fresh: false, intro: false }, card === false ? { card: false } : {});
+}
+
+function hideProfile() { const v = document.getElementById("view-profile"); if (v) v.hidden = true; }
+async function openProfile(from) {
+  hideContentViews();
+  document.getElementById("view-profile").hidden = false;
+  window.scrollTo(0, 0);
+  const load = document.getElementById("prof-loading"), box = document.getElementById("prof-content");
+  load.textContent = "Загрузка…"; load.hidden = false; box.hidden = true; box.innerHTML = "";
+  const r = await carePost(PROFILE_URL, { action: "get" });
+  if (r.state !== "ok" || !r.data.ok) { load.textContent = r.state === "unreachable" ? PROF_NET : "Не получилось открыть профиль. Попробуй ещё раз чуть позже."; return; }
+  box.innerHTML = '<p class="mnote prof-lead">Заполнять необязательно. Видно только тебе и поддержке.</p><form class="prof-form" novalidate>' + PROF_NAME + PROF_TG +
+    '<p class="off-err prof-err" role="alert" hidden></p><button type="submit" class="sub-primary prof-save">Сохранить</button>' +
+    '<p class="care-note prof-done" role="status" hidden>Сохранено</p></form><button type="button" class="sub-ghost prof-del">Удалить имя и Телеграм</button>';
+  const $ = (c) => box.querySelector(c), name = $(".prof-name"), tg = $(".prof-tg"), save = $(".prof-save"), del = $(".prof-del"), err = $(".prof-err"), done = $(".prof-done");
+  const fill = (d) => { name.value = d.name || ""; tg.value = d.telegram ? "@" + d.telegram : ""; del.hidden = !(d.name || d.telegram); del.textContent = "Удалить имя и Телеграм"; delete del.dataset.sure; };
+  const say = (t) => { err.textContent = t; err.hidden = !t; };
+  fill(r.data); wireProfTg(box, r.data.code);
+  box.addEventListener("input", () => { done.hidden = true; say(""); });
+  $(".prof-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (save.disabled) return;
+    save.disabled = true; save.textContent = "Сохраняем…"; say(""); done.hidden = true;
+    const typed = tg.value, s = await carePost(PROFILE_URL, { action: "save", from: from || "menu", name: name.value, telegram: typed });
+    save.disabled = false; save.textContent = "Сохранить";
+    if (s.state !== "ok" || !s.data.ok) { say(s.state === "unreachable" ? PROF_NET : "Не получилось сохранить. Попробуй ещё раз."); return; }
+    const filled = !!(s.data.name || s.data.telegram), hint = s.data.tg_hint;
+    profToHome(s.data, filled && !hint ? false : undefined);
+    fill(s.data);
+    // Ник не разобрали: остальное сохранено, её текст остаётся в поле, рядом подсказка.
+    if (hint) { tg.value = typed; profHint(box, (s.data.name ? "Имя сохранили. " : "") + (PROF_HINT[hint] || PROF_HINT.format)); return; }
+    done.textContent = filled ? "Сохранено" : "Поля пустые, сохранять нечего"; done.hidden = false;
+    if (filled) document.activeElement && document.activeElement.blur();
+  });
+  del.addEventListener("click", async () => {
+    if (!del.dataset.sure) { del.dataset.sure = "1"; del.textContent = "Точно удалить? Нажми ещё раз"; return; }
+    del.disabled = true;
+    const s = await carePost(PROFILE_URL, { action: "clear" });
+    del.disabled = false;
+    if (s.state !== "ok" || !s.data.ok) { say(s.state === "unreachable" ? PROF_NET : "Не получилось удалить. Попробуй ещё раз."); return; }
+    fill(s.data); profHint(box, ""); profToHome(s.data, false);
+    done.textContent = "Удалено"; done.hidden = false;
+  });
+  load.hidden = true; box.hidden = false;
+}
+
+function renderProfileCard(box) {
+  box.hidden = false;
+  box.innerHTML = '<div class="care-card prof-card"><b>Заполни профиль</b><p class="care-p">Имя и Телеграм. Если что-то случится с оплатой или доступом, быстро напишем и поможем.</p>' +
+    '<button type="button" class="sub-primary care-go">Заполнить за минуту</button><button type="button" class="prof-later">Позже</button></div>';
+  box.querySelector(".care-go").addEventListener("click", () => openProfile("card"));
+  box.querySelector(".prof-later").addEventListener("click", () => {
+    homeData.profile.card = false; box.hidden = true; box.innerHTML = "";
+    carePost(PROFILE_URL, { action: "later", from: "card" });
+  });
+  // Счётчик «показали»: один раз на устройство, а не при каждом открытии дома.
+  try { if (localStorage.getItem(PROF_SHOWN_KEY)) return; localStorage.setItem(PROF_SHOWN_KEY, "1"); } catch (e) { return; }
+  carePost(PROFILE_URL, { action: "shown" });
+}
+
+// Знакомство: после первой оплаты и пароля, один раз. a2hsAfterPw = пароль задан только что: покупка могла
+// начаться раньше, чем сервер считает её новенькой. Каждый шаг можно пропустить.
+const introDue = (p) => !!p && !!(p.intro || (p.fresh && a2hsAfterPw));
+function maybeIntro() {
+  const p = homeData && homeData.profile, el = document.getElementById("intro");
+  if (!p || !el || !el.hidden || els.viewHome.hidden || !introDue(p)) return;
+  Object.assign(p, { intro: false, fresh: false, card: false });
+  let code = "", name = "";
+  const step = (n, title, lead, inner, go, skip) => {
+    el.innerHTML = '<form class="intro-in" novalidate><div class="intro-bar"><i class="on"></i><i' + (n === 2 ? ' class="on"' : "") + '></i></div>' +
+      '<h2 id="intro-t"></h2><p class="intro-lead">' + lead + '</p>' + inner + '<div class="intro-foot"><p class="off-err prof-err" role="alert" hidden></p>' +
+      '<button type="submit" class="sub-primary">' + go + '</button><button type="button" class="prof-later">' + skip + '</button></div></form>';
+    el.querySelector("#intro-t").textContent = title;
+    el.scrollTop = 0;
+  };
+  const close = () => { el.hidden = true; el.innerHTML = ""; document.body.classList.remove("intro-on"); if (!els.viewHome.hidden) renderHome(homeData); };
+  const save = (body) => carePost(PROFILE_URL, Object.assign({ action: "save", from: "intro" }, body));
+  const second = () => {
+    step(2, name ? name + ", как с тобой связаться, если что?" : "Как с тобой связаться, если что?", "Письма часто теряются, а в Телеграме поможем быстрее.", PROF_TG, "Сохранить", "Позже");
+    wireProfTg(el, code);
+    const btn = el.querySelector(".sub-primary"), tg = el.querySelector(".prof-tg"), err = el.querySelector(".prof-err");
+    el.querySelector(".prof-later").addEventListener("click", () => { carePost(PROFILE_URL, { action: "later", from: "intro" }); close(); });
+    el.querySelector("form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (btn.disabled) return;
+      if (!tg.value.trim()) { profHint(el, "Впиши ник или нажми «Позже»."); return; }
+      btn.disabled = true; btn.textContent = "Сохраняем…"; err.hidden = true;
+      const r = await save(name ? { name, telegram: tg.value } : { telegram: tg.value });
+      btn.disabled = false; btn.textContent = "Сохранить";
+      if (r.state !== "ok" || !r.data.ok) { err.textContent = r.state === "unreachable" ? PROF_NET : "Не получилось сохранить. Попробуй ещё раз."; err.hidden = false; return; }
+      if (r.data.tg_hint) { profHint(el, PROF_HINT[r.data.tg_hint] || PROF_HINT.format); return; }
+      profToHome(r.data, false); close();
+    });
+  };
+  step(1, "Давай познакомимся", "Два коротких вопроса.", PROF_NAME, "Дальше", "Пропустить");
+  el.querySelector(".prof-later").addEventListener("click", second);
+  el.querySelector("form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    name = el.querySelector(".prof-name").value.replace(/\s+/g, " ").trim();
+    if (name) { homeData.profile.name = name; save({ name }); }   // не ждём: второй шаг пришлёт имя ещё раз
+    second();
+  });
+  el.hidden = false; document.body.classList.add("intro-on");
+  carePost(PROFILE_URL, { action: "intro" }).then((r) => { code = r.data.code || ""; if (!el.hidden) profCode(el, code); });
+}
+(function wireProfile() {
+  const item = document.getElementById("hmenu-profile"), back = document.getElementById("prof-back"), panel = document.getElementById("home-menu-panel");
+  if (item) item.addEventListener("click", (e) => { e.stopPropagation(); if (panel) panel.hidden = true; openProfile("menu"); });
+  if (back) { back.addEventListener("click", () => backToHome()); back.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); backToHome(); } }); }
+})();
+
 // ===================== ЭКРАН «УПРАВЛЕНИЕ ПОДПИСКОЙ» (веб) =====================
 // Детали читаются read-only через web-subscription (боевой verify-access-web НЕ трогаем).
 // Членская карта + факты + что входит + отключение автопродления (роутинг по source).
@@ -3363,6 +3516,7 @@ if (homeEls.supportBtn) {
 const WEB_SUB_URL = SUPABASE_URL + "/functions/v1/web-subscription";
 const CANCEL_SUB_URL = SUPABASE_URL + "/functions/v1/cancel-subscription";        // WFP
 const RENEWAL_CARE_URL = SUPABASE_URL + "/functions/v1/renewal-care";             // экран отключения (27.12.2026)
+const PROFILE_URL = SUPABASE_URL + "/functions/v1/member-profile";               // имя и Телеграм (27.12.2026)
 const RESUME_SUB_URL = SUPABASE_URL + "/functions/v1/resume-subscription";        // WFP: снять паузу, без карты (17.12.2026)
 const CANCEL_LAVA_URL = SUPABASE_URL + "/functions/v1/cancel-lava-subscription";  // Lava (тот же UX, эндпоинт по source)
 const CANCEL_TRIBUTE_URL = SUPABASE_URL + "/functions/v1/cancel-tribute-subscription";  // Tribute (11.10.2026)
@@ -3882,6 +4036,8 @@ function renderCare(data, sprint, done, total) {
   const box = document.getElementById("home-care");
   if (!box) return;
   const e = data.end_card, m = e ? null : data.remind_card, kind = e ? "end" : "remind";
+  // Карточки по одной: доступ, напоминание, профиль.
+  if (!e && !m && data.profile && data.profile.card && !introDue(data.profile)) { renderProfileCard(box); return; }
   let hidden = "";
   try { hidden = localStorage.getItem(CARE_HIDE_KEY) || ""; } catch (x) {}
   const today = new Date().toDateString();
@@ -6646,6 +6802,7 @@ function hideContentViews() {
   const vs = document.getElementById("view-sprint"); if (vs) vs.hidden = true;
   const vd = document.getElementById("view-day"); if (vd) vd.hidden = true;
   const vsub = document.getElementById("view-subscription"); if (vsub) vsub.hidden = true;
+  hideProfile();
   hideUrok();
   hideSearchView();
 }

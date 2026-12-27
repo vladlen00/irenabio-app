@@ -81,7 +81,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=128">
+  <link rel="stylesheet" href="style.css?v=129">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -345,6 +345,7 @@
                   <div class="hmenu-label">Подписка</div>
                   <div class="hmenu-value" id="hmenu-sub-until">активна</div>
                 </div>
+                <button type="button" class="hmenu-item" id="hmenu-profile"><svg class="hmenu-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/></svg> Профиль</button>
                 <button type="button" class="hmenu-item" id="hmenu-subscription"><i class="ti ti-credit-card"></i> Управление подпиской</button>
                 <button type="button" class="hmenu-item" id="hmenu-support"><i class="ti ti-help-circle"></i> Поддержка</button>
                 <div class="hmenu-contacts" id="hmenu-contacts" hidden></div>
@@ -592,6 +593,21 @@
         <div class="sub-support" id="sub-support"></div>
       </div>
     </section>
+
+    <!-- ПРОФИЛЬ (27.12.2026): имя и Телеграм, оба необязательны. Поля рисует profFields в app.js. -->
+    <section id="view-profile" hidden>
+      <div class="sub">
+        <div class="sub-head">
+          <div class="day-back" id="prof-back" role="button" tabindex="0" aria-label="Назад"><i class="ti ti-arrow-left"></i></div>
+          <span>Профиль</span>
+        </div>
+        <p id="prof-loading" class="day-loading">Загрузка…</p>
+        <div id="prof-content" hidden></div>
+      </div>
+    </section>
+
+    <!-- ЗНАКОМСТВО НОВЕНЬКОЙ (27.12.2026): поверх дома, один раз. Рисует showIntro в app.js. -->
+    <div id="intro" class="intro" role="dialog" aria-modal="true" aria-labelledby="intro-t" hidden></div>
 
     <!-- ЭКРАН 1: чекаут -->
     <section id="view-checkout" hidden>
@@ -1078,6 +1094,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=249"></script>
+  <script src="app.js?v=250"></script>
 </body>
 </html>
