@@ -3509,6 +3509,21 @@ function rowsHtml(rows) {
   return body ? '<div class="subrows">' + body + '</div>' : "";
 }
 
+// Кнопка «Отключить автопродление» с подтверждением: на экране «АКТИВНА» и в отсрочке (27.12.2026).
+// untilFull - до какого числа останется доступ, словами.
+function cancelBlockHtml(untilFull) {
+  return '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>' +
+    '<div class="sub-confirm" id="sub-confirm" hidden>' +
+      '<div class="sub-confirm-grip"></div>' +
+      '<b class="sub-confirm-title">Отключить автопродление?</b>' +
+      '<p class="sub-confirm-text">Доступ останется' + (untilFull ? " до " + untilFull : "") +
+        '. Списаний больше не будет, прогресс и отметки сохранятся.</p>' +
+      '<button type="button" class="sub-primary" id="sub-confirm-no">Оставить подписку</button>' +
+      '<button type="button" class="sub-quiet" id="sub-confirm-yes">Да, отключить</button>' +
+    '</div>' +
+    '<div class="sub-result" id="sub-cancel-result" hidden></div>';
+}
+
 function renderSubscription(sub) {
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   setCoSubGrace(sub.status === "grace");
@@ -3568,7 +3583,15 @@ function renderSubscription(sub) {
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
       ["Способ оплаты", payMethod]
     ]);
+    // Отключить продление можно и в отсрочке (27.12.2026): касса ещё повторяет списание. Касса молчит
+    // (regular = null) - верим отметке в базе. Уже отключено или заказ отменён кассой - говорим об этом строкой.
+    const graceRuleLive = recurrentLive && !sub.cancelled && sub.pay_mode !== "once";
+    if (!graceRuleLive) html += '<p class="mnote">Автопродление уже не действует: новых списаний не будет.</p>';
     html += inclHtml("Что входит");
+    if (graceRuleLive) {
+      html += cancelBlockHtml(fmtDayMonthYear(graceEndIso(sub.valid_until)));
+      wireCancel = true;
+    }
     wireRenew = true;
   } else if (sub.pay_mode === "once") {
     // РАЗОВЫЙ МЕСЯЦ (СБП, 06.10.2026). Отключать нечего: автопродления нет вовсе.
@@ -3630,16 +3653,7 @@ function renderSubscription(sub) {
       // Слово "отменить" не используем НИГДЕ: женщина читает "отменить подписку" и
       // думает, что теряет доступ сейчас же. Отключается именно автопродление, а
       // доступ остаётся до конца оплаченного периода - это и должно быть видно.
-      html += '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>' +
-        '<div class="sub-confirm" id="sub-confirm" hidden>' +
-          '<div class="sub-confirm-grip"></div>' +
-          '<b class="sub-confirm-title">Отключить автопродление?</b>' +
-          '<p class="sub-confirm-text">Доступ останется' + (untilFull ? " до " + untilFull : "") +
-            '. Списаний больше не будет, прогресс и отметки сохранятся.</p>' +
-          '<button type="button" class="sub-primary" id="sub-confirm-no">Оставить подписку</button>' +
-          '<button type="button" class="sub-quiet" id="sub-confirm-yes">Да, отключить</button>' +
-        '</div>' +
-        '<div class="sub-result" id="sub-cancel-result" hidden></div>';
+      html += cancelBlockHtml(untilFull);
       wireCancel = true;
     }
   }
@@ -3731,7 +3745,10 @@ function wireCancelFlow(sub) {
         // успех: cancelled / already_cancelled / no_active_recurrent
         // Правило на паузе (17.12.2026): сразу экран «БЕЗ ПРОДЛЕНИЯ», там же кнопка «Включить продление».
         if (data.paused) { openSubscription(); return; }
-        const untilC = fmtDateDots(data.valid_until || sub.valid_until);
+        // Сервер отдаёт valid_until без отсрочки, а в grace доступ живёт ещё 3 дня.
+        const inGrace = sub.status === "grace";
+        const endIso = data.valid_until || sub.valid_until;
+        const untilC = fmtDateDots(inGrace ? graceEndIso(endIso) : endIso);
         if (confirmBox) confirmBox.hidden = true;
         if (btn) btn.hidden = true;
         if (result) {
@@ -3739,7 +3756,8 @@ function wireCancelFlow(sub) {
           const cautious = data.verified === false;
           const body = cautious
             ? 'Доступ сохраняется' + (untilC ? " до " + untilC : "") + '. Если позже увидите списание - напишите в поддержку, вернём.'
-            : 'Дальше списаний не будет, доступ сохраняется' + (untilC ? " до " + untilC : "") + '. Чтобы вернуться - оформите подписку заново.';
+            : 'Дальше списаний не будет, доступ сохраняется' + (untilC ? " до " + untilC : "") + (inGrace
+              ? '. Чтобы продлить доступ, нажмите «Оплатить» выше.' : '. Чтобы вернуться - оформите подписку заново.');
           result.innerHTML = '<div class="sub-status-title">' + "Автопродление отключено" + '</div>' +
             '<div class="sub-status-sub">' + body + '</div>';
           result.hidden = false;
