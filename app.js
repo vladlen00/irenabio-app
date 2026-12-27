@@ -3362,22 +3362,23 @@ if (homeEls.supportBtn) {
 
 // ===================== ПРОФИЛЬ: ИМЯ И ТЕЛЕГРАМ (27.12.2026) =====================
 // Всё необязательно. Ник приводит к одному виду и проверяет сервер (_shared/member-profile.ts), здесь только подсказки.
-// Имя и ник попадают в разметку ТОЛЬКО через textContent и value.
+// В поле «Твой Телеграм» одно из двух: ник или номер телефона с кодом страны.
+// Имя, ник и номер попадают в разметку ТОЛЬКО через textContent и value.
 const PROF_HINT = {
-  phone: "Это похоже на номер телефона. Нужен ник, он начинается с @, например @anna_nik.",
-  invite: "Это ссылка-приглашение. Нужен ник, он начинается с @, например @anna_nik.",
-  format: "Ник выглядит так: @anna_nik. Латинские буквы, цифры и подчёркивание, от 4 знаков.",
+  code: "Добавь код страны, например +380\u00A067\u00A0123\u00A045\u00A067",
+  invite: "Это ссылка-приглашение. Впиши ник, например @anna_nik, или номер телефона с кодом страны.",
+  format: "Впиши ник, например @anna_nik, или номер телефона с кодом страны.",
 };
 const PROF_NET = "Нет связи с сервером. Проверь интернет и попробуй ещё раз.";
 const PROF_SHOWN_KEY = "irenabio_prof_shown";
 const PROF_NAME = '<label class="field prof-field"><span class="field-label">Как тебя зовут?</span>' +
   '<input class="prof-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" placeholder="Имя" enterkeyhint="done"></label>';
 const PROF_TG = '<label class="field prof-field"><span class="field-label">Твой Телеграм</span>' +
-  '<input class="prof-tg" type="text" maxlength="120" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="@ник" enterkeyhint="done"></label>' +
+  '<input class="prof-tg" type="text" maxlength="120" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="@ник или номер телефона" enterkeyhint="done"></label>' +
   '<p class="prof-hint" role="alert" hidden></p>' +
   '<button type="button" class="prof-ask" aria-expanded="false">Нет ника или не знаешь, где он?</button>' +
   '<div class="prof-box prof-help" hidden><p><b>Где найти.</b> Открой Телеграм, зайди в «Настройки»: ник под твоим именем, начинается с @.</p>' +
-  '<p><b>Ника нет.</b> Там же нажми «Имя пользователя» и придумай его. Или просто напиши нам, и мы найдём тебя по коду.</p>' +
+  '<p><b>Ника нет.</b> Впиши номер, на который у тебя Телеграм. Или напиши нам, и мы найдём тебя по коду.</p>' +
   '<a class="sub-ghost prof-write" target="_blank" rel="noopener">Написать в поддержку</a><p class="prof-code"></p></div>' +
   '<div class="prof-box prof-why">Напишем, если <b>не прошла оплата</b> или пропал доступ</div>';
 
@@ -3413,7 +3414,7 @@ async function openProfile(from) {
     '<p class="off-err prof-err" role="alert" hidden></p><button type="submit" class="sub-primary prof-save">Сохранить</button>' +
     '<p class="care-note prof-done" role="status" hidden>Сохранено</p></form><button type="button" class="sub-ghost prof-del">Удалить имя и Телеграм</button>';
   const $ = (c) => box.querySelector(c), name = $(".prof-name"), tg = $(".prof-tg"), save = $(".prof-save"), del = $(".prof-del"), err = $(".prof-err"), done = $(".prof-done");
-  const fill = (d) => { name.value = d.name || ""; tg.value = d.telegram ? "@" + d.telegram : ""; del.hidden = !(d.name || d.telegram); del.textContent = "Удалить имя и Телеграм"; delete del.dataset.sure; };
+  const fill = (d) => { name.value = d.name || ""; tg.value = d.telegram ? "@" + d.telegram : d.phone || ""; del.hidden = !(d.name || d.telegram || d.phone); del.textContent = "Удалить имя и Телеграм"; delete del.dataset.sure; };
   const say = (t) => { err.textContent = t; err.hidden = !t; };
   fill(r.data); wireProfTg(box, r.data.code);
   box.addEventListener("input", () => { done.hidden = true; say(""); });
@@ -3424,10 +3425,10 @@ async function openProfile(from) {
     const typed = tg.value, s = await carePost(PROFILE_URL, { action: "save", from: from || "menu", name: name.value, telegram: typed });
     save.disabled = false; save.textContent = "Сохранить";
     if (s.state !== "ok" || !s.data.ok) { say(s.state === "unreachable" ? PROF_NET : "Не получилось сохранить. Попробуй ещё раз."); return; }
-    const filled = !!(s.data.name || s.data.telegram), hint = s.data.tg_hint;
+    const filled = !!(s.data.name || s.data.telegram || s.data.phone), hint = s.data.tg_hint;
     profToHome(s.data, filled && !hint ? false : undefined);
     fill(s.data);
-    // Ник не разобрали: остальное сохранено, её текст остаётся в поле, рядом подсказка.
+    // Ник или номер не разобрали: остальное сохранено, её текст остаётся в поле, рядом подсказка.
     if (hint) { tg.value = typed; profHint(box, (s.data.name ? "Имя сохранили. " : "") + (PROF_HINT[hint] || PROF_HINT.format)); return; }
     done.textContent = filled ? "Сохранено" : "Поля пустые, сохранять нечего"; done.hidden = false;
     if (filled) document.activeElement && document.activeElement.blur();
@@ -3483,7 +3484,7 @@ function maybeIntro() {
     el.querySelector("form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       if (btn.disabled) return;
-      if (!tg.value.trim()) { profHint(el, "Впиши ник или нажми «Позже»."); return; }
+      if (!tg.value.trim()) { profHint(el, "Впиши ник или номер либо нажми «Позже»."); return; }
       btn.disabled = true; btn.textContent = "Сохраняем…"; err.hidden = true;
       const r = await save(name ? { name, telegram: tg.value } : { telegram: tg.value });
       btn.disabled = false; btn.textContent = "Сохранить";
