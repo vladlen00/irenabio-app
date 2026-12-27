@@ -2694,6 +2694,7 @@ function checkoutBack() {
   checkoutBackTo = null;
   if (t === "subscription") { openSubscription(); return; }
   if (t === "login") { showLogin(); return; }
+  if (t === "home") { backToHome(); return; }
   if (t === "showcase") { showShowcase(); return; }
   if (t === "urok") {
     // Кадр кассы лежит в истории поверх кадра урока: снимаем его, и «назад» браузера
@@ -3281,8 +3282,10 @@ function renderHome(data) {
   const untilRu = data.valid_until ? fmtDateRu(data.valid_until) : "";
   // В grace доступ живёт до valid_until + 3 дня (ACCESS-CANON), и «продлите до» обязано
   // называть ЭТУ дату: valid_until в grace обычно уже в прошлом.
-  const graceEndRu = subGrace && data.valid_until ? fmtDateRu(graceEndIso(data.valid_until)) : "";
-  homeEls.subUntil.textContent = untilRu ? ("до " + (graceEndRu || untilRu)) : "";
+  // Отключившим (27.12.2026) - тоже настоящий день закрытия. Активным с продлением дата прежняя.
+  const graceEndRu = subGrace && data.valid_until ? fmtDateRu(accessEndIso(data)) : "";
+  const offEndRu = subCancelled && !subGrace && data.valid_until ? fmtDateRu(accessEndIso(data)) : "";
+  homeEls.subUntil.textContent = untilRu ? ("до " + (graceEndRu || offEndRu || untilRu)) : "";
   const subTitleEl = document.getElementById("home-sub-title");
   // Разовый месяц (СБП, 06.10.2026): автопродления нет, за 3 дня до конца карточка зовёт продлить.
   const subOnce = data.pay_mode === "once" && !subGrace;
@@ -3301,9 +3304,11 @@ function renderHome(data) {
       : subOnce
         ? ("без автопродления" + (untilRu ? ", до " + untilRu : ""))
         : subCancelled
-          ? ("автопродление отключено" + (untilRu ? ", до " + untilRu : ""))
+          ? ("автопродление отключено" + (offEndRu ? ", до " + offEndRu : ""))
           : ("активна" + (untilRu ? " до " + untilRu : ""));
   }
+
+  renderCare(data, sprint, completedVisible, denom);
 
   homeEls.loading.hidden = true;
   homeEls.content.hidden = false;
@@ -3357,6 +3362,7 @@ if (homeEls.supportBtn) {
 // ТГ-ветку не касается: экран открывается только в вебе (пункт меню профиля).
 const WEB_SUB_URL = SUPABASE_URL + "/functions/v1/web-subscription";
 const CANCEL_SUB_URL = SUPABASE_URL + "/functions/v1/cancel-subscription";        // WFP
+const RENEWAL_CARE_URL = SUPABASE_URL + "/functions/v1/renewal-care";             // экран отключения (27.12.2026)
 const RESUME_SUB_URL = SUPABASE_URL + "/functions/v1/resume-subscription";        // WFP: снять паузу, без карты (17.12.2026)
 const CANCEL_LAVA_URL = SUPABASE_URL + "/functions/v1/cancel-lava-subscription";  // Lava (тот же UX, эндпоинт по source)
 const CANCEL_TRIBUTE_URL = SUPABASE_URL + "/functions/v1/cancel-tribute-subscription";  // Tribute (11.10.2026)
@@ -3380,6 +3386,7 @@ const CANCEL_TRIBUTE_URL = SUPABASE_URL + "/functions/v1/cancel-tribute-subscrip
 // (checkoutBack) зовёт без аргумента и режим сохраняет.
 let subStandalone = false;
 async function openSubscription(opts) {
+  const wantOff = !!(opts && opts.off);   // ссылка из письма и карточка-напоминание: сразу окно отключения
   if (opts && typeof opts.standalone === "boolean") subStandalone = opts.standalone;
   hideContentViews();
   els.viewCheckout.hidden = true;   // возврат с чекаута оставлял его видимым под экраном подписки
@@ -3411,6 +3418,7 @@ async function openSubscription(opts) {
     renderSubscription(data.subscription);
     if (loading) loading.hidden = true;
     if (content) content.hidden = false;
+    if (wantOff && document.getElementById("sub-cancel-btn")) openOffSheet(data.subscription);
     return;
   }
   if (loading) loading.hidden = true;
@@ -3475,6 +3483,10 @@ function graceEndIso(iso) {
   const t = iso ? new Date(iso).getTime() : NaN;
   return Number.isFinite(t) ? new Date(t + ACCESS_GRACE_MS).toISOString() : null;
 }
+// Настоящий день закрытия: сервер отдаёт его днём по Варшаве (access_end_on), чтобы дата была одна на экране, в карточке и
+// в письме. Полдень местного времени - чтобы часовой пояс телефона день не сдвинул. Нет поля - считаем сами.
+function dayIso(day) { return day ? day + "T12:00:00" : null; }
+function accessEndIso(x) { return dayIso(x.access_end_on) || graceEndIso(x.valid_until); }
 function daysLeft(iso) {
   const t = iso ? new Date(iso).getTime() : 0;
   if (!t) return null;
@@ -3509,27 +3521,14 @@ function rowsHtml(rows) {
   return body ? '<div class="subrows">' + body + '</div>' : "";
 }
 
-// Кнопка «Отключить автопродление» с подтверждением: на экране «АКТИВНА» и в отсрочке (27.12.2026).
-// untilFull - до какого числа останется доступ, словами.
-function cancelBlockHtml(untilFull) {
-  return '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>' +
-    '<div class="sub-confirm" id="sub-confirm" hidden>' +
-      '<div class="sub-confirm-grip"></div>' +
-      '<b class="sub-confirm-title">Отключить автопродление?</b>' +
-      '<p class="sub-confirm-text">Доступ останется' + (untilFull ? " до " + untilFull : "") +
-        '. Списаний больше не будет, прогресс и отметки сохранятся.</p>' +
-      '<button type="button" class="sub-primary" id="sub-confirm-no">Оставить подписку</button>' +
-      '<button type="button" class="sub-quiet" id="sub-confirm-yes">Да, отключить</button>' +
-    '</div>' +
-    '<div class="sub-result" id="sub-cancel-result" hidden></div>';
-}
+// Кнопка «Отключить автопродление»: на экране «АКТИВНА» и в отсрочке. Открывает окно openOffSheet (27.12.2026).
+const CANCEL_BTN_HTML = '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>';
 
 function renderSubscription(sub) {
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   setCoSubGrace(sub.status === "grace");
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
   const untilWords = fmtDayMonth(sub.valid_until); // в текст, словами
-  const untilFull = fmtDayMonthYear(sub.valid_until);
   const box = document.getElementById("sub-content");
   if (!box) return;
 
@@ -3589,7 +3588,7 @@ function renderSubscription(sub) {
     if (!graceRuleLive) html += '<p class="mnote">Автопродление уже не действует: новых списаний не будет.</p>';
     html += inclHtml("Что входит");
     if (graceRuleLive) {
-      html += cancelBlockHtml(fmtDayMonthYear(graceEndIso(sub.valid_until)));
+      html += CANCEL_BTN_HTML;
       wireCancel = true;
     }
     wireRenew = true;
@@ -3609,11 +3608,12 @@ function renderSubscription(sub) {
     wireRenewOnce = true;
   } else if (sub.cancelled) {
     // БЕЗ ПРОДЛЕНИЯ. Карта гаснет, главная кнопка - вернуть продление.
-    html += memcardHtml("off", "БЕЗ ПРОДЛЕНИЯ", sub, "Доступ до", until || "");
+    const endIso = accessEndIso(sub), endWords = fmtDayMonth(endIso), endLeft = daysLeft(endIso);   // настоящий день закрытия
+    html += memcardHtml("off", "БЕЗ ПРОДЛЕНИЯ", sub, "Доступ до", fmtDateDots(endIso) || "");
     html += '<p class="mnote">Всё открыто до этой даты. Дальше списаний не будет и доступ закроется.</p>';
     // sub.resume (17.12.2026): правило WayForPay на паузе, включается без карты и без списания сейчас.
     // Дату и сумму печатаем ДО нажатия: она соглашается на конкретное списание. Нет resume - касса, как раньше.
-    const resumeWords = sub.resume && sub.resume.next_payment_at ? fmtDayMonth(sub.resume.next_payment_at) : "";
+    const resumeWords = sub.resume && sub.resume.next_payment_at ? fmtDayMonth(dayIso(sub.resume.charge_on) || sub.resume.next_payment_at) : "";
     if (resumeWords) {
       html += '<p class="mnote">Если включишь продление, ' + resumeWords + (price ? " спишется " + escapeHtml(price) : " подписка продлится") +
         '. Сейчас платить и вводить карту не нужно.</p>';
@@ -3624,9 +3624,9 @@ function renderSubscription(sub) {
     html += rowsHtml([
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
       ["Способ оплаты", payMethod],
-      left != null ? ["Осталось", plurDaysLeft(left)] : null
+      endLeft != null ? ["Осталось", plurDaysLeft(endLeft)] : null
     ]);
-    html += inclHtml(untilWords ? "Что потеряешь после " + untilWords : "Что потеряешь");
+    html += inclHtml(endWords ? "Что потеряешь после " + endWords : "Что потеряешь");
     wireRenew = !wireResume;
   } else {
     // АКТИВНА.
@@ -3653,7 +3653,7 @@ function renderSubscription(sub) {
       // Слово "отменить" не используем НИГДЕ: женщина читает "отменить подписку" и
       // думает, что теряет доступ сейчас же. Отключается именно автопродление, а
       // доступ остаётся до конца оплаченного периода - это и должно быть видно.
-      html += cancelBlockHtml(untilFull);
+      html += CANCEL_BTN_HTML;
       wireCancel = true;
     }
   }
@@ -3667,7 +3667,7 @@ function renderSubscription(sub) {
     const ob = document.getElementById("sub-renew-once");
     if (ob) ob.addEventListener("click", renewOnceFromSubscription);
   }
-  if (wireCancel) wireCancelFlow(sub);
+  if (wireCancel) document.getElementById("sub-cancel-btn").addEventListener("click", () => openOffSheet(sub));
   if (wireResume) wireResumeFlow();
 }
 
@@ -3710,67 +3710,222 @@ async function renewOnceFromSubscription() {
   if (r) { r.checked = true; paintCur(); }
 }
 
-function wireCancelFlow(sub) {
-  const btn = document.getElementById("sub-cancel-btn");
-  const confirmBox = document.getElementById("sub-confirm");
-  const no = document.getElementById("sub-confirm-no");
-  const yes = document.getElementById("sub-confirm-yes");
-  const result = document.getElementById("sub-cancel-result");
-  if (btn) btn.addEventListener("click", () => { if (confirmBox) confirmBox.hidden = false; btn.hidden = true; });
-  if (no) no.addEventListener("click", () => { if (confirmBox) confirmBox.hidden = true; if (btn) btn.hidden = false; });
-  if (yes) yes.addEventListener("click", async () => {
-    yes.disabled = true; if (no) no.disabled = true; yes.textContent = "Отключаем…";
-    {
-      const token = await getToken();
-      if (!token) { routeHomeOrCheckout(); return; }
-      const cancelUrl = sub.source === "lava" ? CANCEL_LAVA_URL
-        : sub.source === "tribute" ? CANCEL_TRIBUTE_URL : CANCEL_SUB_URL;
-      // БЕЗ автоповтора: отключение автопродления - действие, повторять молча нельзя.
-      // Пауза WayForPay - до пяти запросов к кассе подряд, общих 8 с может не хватить.
-      const r = await sbFetch(cancelUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-      }, { timeoutMs: 35000 });
-      if (r.state === "unreachable") {
-        yes.disabled = false; if (no) no.disabled = false; yes.textContent = "Да, отключить";
-        if (result) {
-          result.innerHTML = '<div class="sub-status-sub sub-status-warn">Нет связи - отключение не отправилось, лишнего не списано. Попробуйте ещё раз или чуть позже. Не помогает - напишите ' + supportContactsHtml() + ".</div>";
-          result.hidden = false;
-        }
-        return;
-      }
-      const res = { ok: r.state === "ok" };
-      const data = r.data || {};
-      if (res.ok && data.ok) {
-        // успех: cancelled / already_cancelled / no_active_recurrent
-        // Правило на паузе (17.12.2026): сразу экран «БЕЗ ПРОДЛЕНИЯ», там же кнопка «Включить продление».
-        if (data.paused) { openSubscription(); return; }
-        // Сервер отдаёт valid_until без отсрочки, а в grace доступ живёт ещё 3 дня.
-        const inGrace = sub.status === "grace";
-        const endIso = data.valid_until || sub.valid_until;
-        const untilC = fmtDateDots(inGrace ? graceEndIso(endIso) : endIso);
-        if (confirmBox) confirmBox.hidden = true;
-        if (btn) btn.hidden = true;
-        if (result) {
-          // Осторожно ТОЛЬКО при Lava verified:false (DELETE 204, но GET не подтвердил). Иначе уверенно.
-          const cautious = data.verified === false;
-          const body = cautious
-            ? 'Доступ сохраняется' + (untilC ? " до " + untilC : "") + '. Если позже увидите списание - напишите в поддержку, вернём.'
-            : 'Дальше списаний не будет, доступ сохраняется' + (untilC ? " до " + untilC : "") + (inGrace
-              ? '. Чтобы продлить доступ, нажмите «Оплатить» выше.' : '. Чтобы вернуться - оформите подписку заново.');
-          result.innerHTML = '<div class="sub-status-title">' + "Автопродление отключено" + '</div>' +
-            '<div class="sub-status-sub">' + body + '</div>';
-          result.hidden = false;
-        }
-      } else {
-        // ok:false (вкл. 502 rc≠4100/4102) -> честная ошибка + контакты, кнопка остаётся
-        yes.disabled = false; if (no) no.disabled = false; yes.textContent = "Да, отключить";
-        if (result) {
-          result.innerHTML = '<div class="sub-status-sub sub-status-warn">Не получилось отключить - автопродление пока включено, лишнего не списано. Напишите в поддержку: ' + supportContactsHtml() + " - поможем.</div>";
-          result.hidden = false;
-        }
-      }
+// ===================== ОКНО ОТКЛЮЧЕНИЯ И КАРТОЧКА НА ГЛАВНОЙ (27.12.2026) =====================
+// Даты и право на «Напомнить» считает сервер (web-subscription: off, get-home: end_card, remind_card). Здесь только показ.
+// Отключение срабатывает сразу, причины спрашиваем после и не обязательно.
+const OFF_REASONS = [["just_in_case", "Отключила на всякий случай"], ["not_now", "Сейчас не до этого, вернусь позже"],
+  ["money", "Деньги нужны на другое"], ["expensive", "Дорого"], ["not_mine", "Не нашла своего"], ["broken", "Что-то не работает"], ["other", "Другое"]];
+const dayWords = (day) => fmtDayMonth(dayIso(day));
+// Действия с деньгами и обещания: без автоповтора.
+async function carePost(url, body, timeoutMs) {
+  const token = await getToken();
+  if (!token) return { state: "denied", data: {} };
+  const r = await sbFetch(url, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined }, { timeoutMs: timeoutMs || 15000 });
+  return { state: r.state, data: r.data || {} };
+}
+// Тихо перечитать дом после отключения или включения: карточка и меню не должны показывать прошлое состояние.
+async function refreshHomeQuiet() {
+  if (!homeData) return;
+  const r = await carePost(GET_HOME_URL);
+  if (r.state !== "ok" || !r.data.access) return;
+  homeData = r.data;
+  if (els.viewHome && !els.viewHome.hidden) { const y = window.scrollY; renderHome(homeData); window.scrollTo(0, y); }
+}
+function goPay(backTo, kept) {
+  if (kept) setKeptPrice(kept);
+  hideContentViews(); checkoutBackTo = backTo; showCheckout();
+}
+
+let offSheetClose = null;
+function offSheet(onClose) {
+  let el = document.getElementById("off-sheet");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "off-sheet"; el.className = "sheet"; el.hidden = true;
+    el.innerHTML = '<div class="sheet-backdrop"></div><div class="sheet-panel off-panel" role="dialog" aria-modal="true" aria-labelledby="off-title" tabindex="-1">' +
+      '<div class="off-grip"></div><div id="off-body"></div></div>';
+    document.body.appendChild(el);
+    el.querySelector(".sheet-backdrop").addEventListener("click", () => closeOffSheet());
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.hidden) closeOffSheet(); });
+  }
+  offSheetClose = onClose || null;
+  el.hidden = false;
+  el.querySelector(".sheet-panel").focus({ preventScroll: true });
+  return document.getElementById("off-body");
+}
+let offSheetBusy = false;   // запрос к кассе идёт: закрыть окно нельзя, иначе итог пройдёт мимо
+function closeOffSheet() {
+  if (offSheetBusy) return;
+  const el = document.getElementById("off-sheet"); if (el) el.hidden = true;
+  const f = offSheetClose; offSheetClose = null;
+  if (f) f();
+}
+const offErrHtml = '<p class="off-err" id="off-err" role="alert" hidden></p>';
+function offErr(html) { const e = document.getElementById("off-err"); if (e) { e.innerHTML = html; e.hidden = false; } }
+
+function openOffSheet(sub) {
+  const o = sub.off || {}, end = fmtDayMonth(accessEndIso(sub.off && o.access_end_on ? o : sub));
+  const grace = sub.status === "grace", remind = !grace && !!o.can_remind;
+  const text = grace ? "Доступ останется" + (end ? " до " + end : "") + ". Списаний больше не будет, прогресс и отметки сохранятся."
+    : remind ? "Напомним " + dayWords(o.remind_on) + ", за 3 дня до оплаты. Отключить можно будет и тогда."
+    : (o.charge_on ? "Следующая оплата " + dayWords(o.charge_on) + ". " : "") + "Доступ останется" + (end ? " до " + end : "") + ", всё, что ты прошла, сохранится.";
+  const body = offSheet(null);
+  body.innerHTML = '<b class="off-title" id="off-title">Отключить продление?</b>' +
+    '<p class="off-text">' + escapeHtml(text).replace(/(\d+ (?!дн)[а-я]+)/g, "<b>$1</b>") + '</p>' +
+    '<button type="button" class="sub-primary" id="off-keep">' + (remind ? "Напомнить за 3 дня" : grace ? "Оставить подписку" : "Оставить продление") + '</button>' +
+    '<button type="button" class="sub-ghost off-last" id="off-yes">Отключить</button>' + offErrHtml;
+  const keep = document.getElementById("off-keep"), yes = document.getElementById("off-yes");
+  const busy = (on) => { offSheetBusy = on; keep.disabled = yes.disabled = on; };
+
+  keep.addEventListener("click", async () => {
+    if (!remind) { closeOffSheet(); return; }
+    busy(true); keep.textContent = "Запоминаем…";
+    const r = await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000);
+    busy(false);
+    if (r.state === "ok" && r.data.ok) { offDone(r.data); return; }
+    keep.textContent = "Напомнить за 3 дня";
+    offErr(r.state === "unreachable" ? "Нет связи, напоминание не сохранилось. Попробуй ещё раз."
+      : "Напоминание не сохранилось. Продление включено, отключить его можно здесь в любой день.");
+  });
+
+  yes.addEventListener("click", async () => {
+    busy(true); yes.textContent = "Отключаем…";
+    const url = sub.source === "lava" ? CANCEL_LAVA_URL : sub.source === "tribute" ? CANCEL_TRIBUTE_URL : CANCEL_SUB_URL;
+    const r = await carePost(url, null, 35000);   // пауза WayForPay - до пяти запросов к кассе подряд
+    if (r.state === "ok" && r.data.ok) {
+      const c = await carePost(RENEWAL_CARE_URL, { action: "off" });
+      busy(false);
+      offAfter(sub, c.state === "ok" && c.data.ok ? c.data : {}, r.data.verified === false);
+      refreshHomeQuiet();
+      return;
     }
+    busy(false); yes.textContent = "Отключить";
+    offErr(r.state === "unreachable"
+      ? "Нет ответа от сервера. Обнови экран: там видно, отключилось ли продление. Не помогает, напиши нам: " + supportContactsHtml() + "."
+      : "Не получилось отключить, продление пока включено. Напиши нам, поможем: " + supportContactsHtml() + ".");
+  });
+}
+
+// «Готово, продление включено»: после «Напомнить» и после «Включить обратно». Без d.remind_on - напоминания нет.
+function offDone(d) {
+  const body = offSheet(() => { if (!document.getElementById("view-subscription").hidden) openSubscription(); });
+  body.innerHTML = '<b class="off-title" id="off-title">Готово, продление включено</b><p class="off-text">' +
+    (d.remind_on ? "Напомним <b>" + escapeHtml(dayWords(d.remind_on)) + "</b> " + (d.email ? "здесь и письмом." : "здесь, на главной.")
+      : d.charge_on ? "Следующая оплата <b>" + escapeHtml(dayWords(d.charge_on)) + "</b>." : "") +
+    '</p><button type="button" class="sub-primary off-last" id="off-ok">Хорошо</button>';
+  document.getElementById("off-ok").addEventListener("click", () => closeOffSheet());
+}
+
+// Вторая шторка: продление уже выключено. d - ответ renewal-care «off»; пустой (сеть) - дату считаем сами, лишнего не обещаем.
+function offAfter(sub, d, cautious) {
+  const picked = new Set(), end = d.access_end_on ? dayWords(d.access_end_on) : fmtDayMonth(accessEndIso(sub));
+  let sent = "";
+  const save = () => {   // уходит и по «Готово», и если закрыла окно мимо кнопки
+    if (!picked.size) return Promise.resolve();
+    const inp = document.getElementById("off-other");
+    const b = { action: "reasons", reasons: [...picked], other: picked.has("other") && inp ? inp.value : "" }, key = JSON.stringify(b);
+    if (key === sent) return Promise.resolve();
+    sent = key;
+    return carePost(RENEWAL_CARE_URL, b).catch(() => {});
+  };
+  const back = () => { if (!document.getElementById("view-subscription").hidden) openSubscription(); };
+  const body = offSheet(() => { save(); back(); });
+  body.innerHTML = '<b class="off-title" id="off-title">Продление выключено</b>' +
+    '<p class="off-text">Доступ остаётся' + (end ? " до <b>" + escapeHtml(end) + "</b>" : "") + ', всё, что ты прошла, сохранится. ' +
+      (cautious ? "Если увидишь новое списание, напиши в поддержку, вернём. " : "") + 'Почему отключила? Можно выбрать несколько.</p>' +
+    '<div class="off-chips">' + OFF_REASONS.map((r) => '<button type="button" class="off-chip" aria-pressed="false" data-r="' + r[0] + '">' + r[1] + '</button>').join("") + '</div>' +
+    '<input type="text" class="off-other" id="off-other" maxlength="200" placeholder="Напиши, если хочешь" aria-label="Другая причина" hidden>' +
+    '<p class="off-help" id="off-help" hidden>Расскажи, что не работает, мы поможем: ' + supportContactsHtml() + '</p>' +
+    '<button type="button" class="sub-primary" id="off-back" hidden>' + (d.resume && d.resume.can_remind ? "Включить обратно с напоминанием" : "Включить продление обратно") + '</button>' +
+    (d.kept && d.kept.until_on ? '<p class="off-kept">Если вернёшься до <b>' + escapeHtml(dayWords(d.kept.until_on)) + '</b>, твоя цена сохранится: ' + escapeHtml(priceText(d.kept)) + ' в месяц</p>' : "") +
+    '<button type="button" class="sub-quiet off-last" id="off-skip">Пропустить</button>' + offErrHtml;
+  const other = document.getElementById("off-other"), help = document.getElementById("off-help");
+  const on = document.getElementById("off-back"), skip = document.getElementById("off-skip");
+  body.querySelector(".off-chips").addEventListener("click", (e) => {
+    const c = e.target.closest(".off-chip"); if (!c || offSheetBusy) return;
+    const k = c.dataset.r, sel = !picked.has(k);
+    if (sel) picked.add(k); else picked.delete(k);
+    c.setAttribute("aria-pressed", String(sel));
+    other.hidden = !picked.has("other"); if (k === "other" && sel) other.focus();
+    help.hidden = !picked.has("broken");
+    on.hidden = !(d.resume && picked.has("just_in_case"));
+    skip.textContent = picked.size ? "Готово" : "Пропустить";
+  });
+  skip.addEventListener("click", () => closeOffSheet());
+  on.addEventListener("click", async () => {
+    const label = on.textContent;
+    offSheetBusy = true; on.disabled = skip.disabled = true; on.textContent = "Включаем…";
+    await save();
+    const r = await carePost(RESUME_SUB_URL, null, 35000);
+    if (r.state === "ok" && r.data.ok) {
+      const m = d.resume.can_remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
+      offSheetBusy = false;
+      offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on });
+      refreshHomeQuiet();
+      return;
+    }
+    offSheetBusy = false; on.disabled = skip.disabled = false; on.textContent = label;
+    if (r.data.result === "need_checkout") { offSheetClose = null; closeOffSheet(); goPay("subscription", d.kept); return; }
+    offErr(r.state === "unreachable" ? "Нет ответа от сервера. Обнови экран: там видно, включилось ли продление."
+      : "Не получилось включить, продление пока выключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".");
+  });
+}
+
+// Карточка над поиском: «Доступ до ...» у отключившей или напоминание о списании. Одна за раз, доступ важнее.
+// Крестик прячет до завтра (по дню телефона).
+const CARE_HIDE_KEY = "irenabio_care_hide";
+const CARE_IC = {
+  time: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5c0 2.2 4 3.8 4 5.5s-4 3.3-4 5.5V21M16 3v3.5c0 2.2-4 3.8-4 5.5s4 3.3 4 5.5V21"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 1.5h-15zM10 21h4"/></svg>'
+};
+function renderCare(data, sprint, done, total) {
+  const box = document.getElementById("home-care");
+  if (!box) return;
+  const e = data.end_card, m = e ? null : data.remind_card, kind = e ? "end" : "remind";
+  let hidden = "";
+  try { hidden = localStorage.getItem(CARE_HIDE_KEY) || ""; } catch (x) {}
+  const today = new Date().toDateString();
+  box.hidden = !(e || m) || hidden === kind + ":" + today;
+  if (box.hidden) { box.innerHTML = ""; return; }
+  const shell = (cls, ic, title, sub, inner) => '<div class="care-card ' + cls + '"><div class="care-head"><span class="care-ic">' + ic + '</span>' +
+    '<div class="care-t"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(sub) + '</span></div>' +
+    '<button type="button" class="care-x" aria-label="Скрыть до завтра"><i class="ti ti-x"></i></button></div>' + inner + '</div>';
+  if (e) {
+    const end = dayWords(e.access_end_on), last = e.days_left <= 1, sum = priceText(e), resume = e.kind === "resume";
+    const left = Math.max(0, total - done), pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    box.innerHTML = shell(last ? "care-last" : "", last ? CARE_IC.warn : CARE_IC.time,
+      e.days_left === 0 ? "Сегодня последний день доступа" : e.days_left === 1 ? "Доступ закроется завтра" : "Доступ до " + end,
+      last ? end + " \u00B7 продление выключено" : "Продление выключено",
+      (sprint && done >= 3 ? '<p class="care-p">«' + escapeHtml(sprint.title) + '»: ' + done + ' из ' + total + ' дней позади' +
+        (left ? ', ещё ' + left + ' до конца программы' : '') + '.</p><div class="care-bar"><i style="width:' + pct + '%"></i></div>' : "") +
+      '<button type="button" class="sub-primary care-go">' + (resume ? "Включить продление" : "Продлить" + (sum ? " за " + escapeHtml(sum) : "")) + '</button>' +
+      '<p class="care-note">' + (resume ? escapeHtml(dayWords(e.charge_on) + (sum ? " спишется " + sum : " подписка продлится")) + '. ' : "") + 'Продление можно выключить в любой момент</p>' +
+      '<p class="off-err care-err" role="alert" hidden></p>');
+    const go = box.querySelector(".care-go"), kept = e.kept ? { amount: e.amount, currency: e.currency } : null;
+    go.addEventListener("click", async () => {
+      if (!resume) { goPay("home", kept); return; }
+      go.disabled = true; go.textContent = "Включаем…";
+      const r = await carePost(RESUME_SUB_URL, null, 35000);
+      if (r.state === "ok" && r.data.ok) { offDone({ charge_on: e.charge_on }); refreshHomeQuiet(); return; }
+      if (r.data.result === "need_checkout") { goPay("home", null); return; }
+      go.disabled = false; go.textContent = "Включить продление";
+      const err = box.querySelector(".care-err");
+      err.innerHTML = r.state === "unreachable" ? "Нет ответа от сервера. Обнови экран: там видно, включилось ли продление."
+        : "Не получилось включить. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".";
+      err.hidden = false;
+    });
+  } else {
+    const sum = priceText(m);
+    box.innerHTML = shell("", CARE_IC.bell, "Продление " + dayWords(m.charge_on), sum ? "Спишется " + sum : "Подписка продлится",
+      '<p class="care-p">Ты просила напомнить. Если остаёшься, делать ничего не нужно.</p>' +
+      '<button type="button" class="sub-ghost care-go">Отключить продление</button>');
+    box.querySelector(".care-go").addEventListener("click", () => openSubscription({ standalone: false, off: true }));
+  }
+  box.querySelector(".care-x").addEventListener("click", () => {
+    try { localStorage.setItem(CARE_HIDE_KEY, kind + ":" + today); } catch (x) {}
+    box.hidden = true; box.innerHTML = "";
   });
 }
 
@@ -3994,7 +4149,7 @@ const DEEP_LINK_KEY = "irenabio_deeplink";
 const DEEP_LINK_TTL_MS = 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function parseDeepLink(hash) {
-  const m = /^#\/(relax|podruzhka|sprints|day|sprint)(?:\/([\w-]+)(?:\/(\d+))?)?\/?$/.exec(hash || "");
+  const m = /^#\/(relax|podruzhka|sprints|off|day|sprint)(?:\/([\w-]+)(?:\/(\d+))?)?\/?$/.exec(hash || "");
   if (!m) return null;
   const key = m[1], a = m[2], n = m[3];
   if (key === "day" || key === "sprint") {
@@ -4031,6 +4186,7 @@ function takePendingDeepLink() {
 function openDeepLink(dl) {
   if (dl.key === "day" && dl.id) { navTo("day", dl.id); return; }
   if (dl.path) { openDayPath(dl.path); return; }
+  if (dl.key === "off") { openSubscription({ standalone: false, off: true }); return; }   // окно отключения, из письма
   if (dl.key === "sprints") { navTo("sprints"); return; }
   const tile = document.querySelector('#view-home [data-app="' + dl.key + '"]');
   if (tile) openMiniApp(dl.key, tile);   // как тап по плитке: токен, уход в мини-апп
@@ -4038,6 +4194,7 @@ function openDeepLink(dl) {
 // Гостья без входа. shown - промис showShowcase (снимок нарисован, живой ответ ещё идёт).
 async function openDeepLinkGuest(dl, shown) {
   const stillOnShowcase = () => { const v = document.getElementById("view-showcase"); return v && !v.hidden; };
+  if (dl.key === "off") { showLogin(); return; }   // отключение только после входа
   if (dl.key === "podruzhka") { openLockSheet("podruzhka"); return; }
   if (dl.key === "relax") { const t = SC_TOOLS.find((x) => x.key === "relax"); if (t) openLockSheet("tool", t); return; }
   if (dl.key === "sprints") {

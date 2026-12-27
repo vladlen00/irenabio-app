@@ -81,7 +81,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ирена Пол">
 
-  <link rel="stylesheet" href="style.css?v=127">
+  <link rel="stylesheet" href="style.css?v=128">
   <!-- Заголовки Playfair Display Medium, интерфейс Onest. Файлы Google Fonts у себя (с 01.10.2026),
        собирает biohack/tools/irenabio-app/build_fonts.py. Браузер качает только нужные
        подмножества по unicode-range, как и с Google. -->
@@ -368,6 +368,8 @@
           </div>
         </div>
         <div class="home-body">
+          <!-- Карточка «Доступ до ...» или напоминание о списании (27.12.2026), рисует renderCare в app.js. Одна за раз. -->
+          <div id="home-care" hidden></div>
           <!-- Поиск (04.12.2026): плашка открывает экран поиска (app.js, data-srch-open). -->
           <div class="srch-pill" data-srch-open role="button"><i class="ti ti-search"></i><span>Найти: сон, железо, отёки…</span></div>
           <!-- Плашка «На экран Домой» (07.10.2026), заполняет a2hsShow в app.js. -->
@@ -1076,6 +1078,6 @@
   <!-- supabase-js у себя, версия закреплена (была плавающая @2 с jsdelivr). Обновлять осознанно:
        скачать новую umd в vendor/ и поменять имя файла здесь. -->
   <script src="vendor/supabase-2.117.2.js"></script>
-  <script src="app.js?v=248"></script>
+  <script src="app.js?v=249"></script>
 </body>
 </html>
