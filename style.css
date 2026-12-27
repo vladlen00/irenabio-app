@@ -1661,6 +1661,8 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .off-chip[aria-pressed="true"] { border-color: var(--accent); background: rgba(228,134,155,.18); color: #fff; }
 .off-other { display: block; width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 13px 14px; border-radius: 14px; font-family: inherit; font-size: 16px;
   color: #F5ECEF; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.18); }
+/* Прозрачный outline виден только в режиме высокого контраста Windows, где тени и цвета рамок гаснут. */
+.off-other:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(228,134,155,.3); outline: 2px solid transparent; }
 .off-other[hidden] { display: none; }
 .off-help { font-size: 14px; line-height: 1.55; color: #DDD1D7; margin: 0 0 14px; }
 .off-kept { font-size: 14px; line-height: 1.5; color: #DDD1D7; border: 1px solid rgba(228,134,155,.35); border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; }

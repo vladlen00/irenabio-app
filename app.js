@@ -3614,12 +3614,10 @@ function renderSubscription(sub) {
     // sub.resume (17.12.2026): правило WayForPay на паузе, включается без карты и без списания сейчас.
     // Дату и сумму печатаем ДО нажатия: она соглашается на конкретное списание. Нет resume - касса, как раньше.
     const resumeWords = sub.resume && sub.resume.next_payment_at ? fmtDayMonth(dayIso(sub.resume.charge_on) || sub.resume.next_payment_at) : "";
-    if (resumeWords) {
-      html += '<p class="mnote">Если включишь продление, ' + resumeWords + (price ? " спишется " + escapeHtml(price) : " подписка продлится") +
-        '. Сейчас платить и вводить карту не нужно.</p>';
-      wireResume = true;
-    }
-    html += '<button type="button" class="sub-primary" id="sub-renew">Включить продление</button>' +
+    wireResume = !!resumeWords;
+    const paySum = priceText(sub.pay_price);   // та же сумма, что в карточке на главной
+    html += '<button type="button" class="sub-primary" id="sub-renew">' + (wireResume ? "Включить продление" : "Продлить" + (paySum ? " за " + escapeHtml(paySum) : "")) + '</button>' +
+      (wireResume ? '<p class="care-note sub-note">' + escapeHtml(resumeWords + (price ? " спишется " + price : " подписка продлится")) + '</p>' : "") +
       '<div class="sub-result" id="sub-resume-result" hidden></div>';
     html += rowsHtml([
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
