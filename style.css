@@ -1696,3 +1696,31 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .care-card .care-go { margin: 14px 0 0; }
 .care-note { font-size: 12.5px; line-height: 1.5; color: #A99BA3; text-align: center; margin: 10px 0 0; }
 .sub-note { margin-bottom: 18px; }
+
+/* ===== Окно «Оплата не прошла» и его карточка (28.12.2026) ===== */
+.pf { position: fixed; inset: 0; z-index: 1100; display: flex; background: rgba(6,4,7,.8); overflow-y: auto; overscroll-behavior: contain;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px)); }
+.pf[hidden] { display: none; }
+.pf-lock { overflow: hidden; }
+.pf-panel { margin: auto; width: 100%; max-width: 380px; background: #1F1824; border: 1px solid rgba(255,255,255,.08); border-radius: 26px;
+  padding: 28px 22px 22px; text-align: center; outline: none; }
+.pf-ic { display: block; width: 96px; height: 76px; margin: 0 auto 18px; }
+.pf-panel h2 { font-family: inherit; font-size: 23px; line-height: 1.25; font-weight: 700; color: #fff; margin: 0 0 6px; }
+.pf-when { font-size: 16px; line-height: 1.35; font-weight: 600; color: #FF7378; margin: 0 0 14px; }
+.pf-when.pf-retry { color: #FFB84D; }
+.pf-text { font-size: 15px; line-height: 1.5; color: #C9BCC4; margin: 0 0 18px; text-wrap: balance; }
+.pf-price { font-size: 14.5px; line-height: 1.45; color: #DDD1E6; background: rgba(142,91,208,.18); border-radius: 14px; padding: 12px 14px; margin: 0 0 18px; }
+.pf-price b { color: #fff; font-weight: 700; }
+.pf-price span { white-space: nowrap; }
+.pf-panel .sub-primary, .care-fail .sub-primary { border-radius: 99px; }
+.pf-panel .sub-primary { margin-bottom: 10px; }
+.pf-panel .sub-ghost { color: #E6DAE0; border-color: rgba(255,255,255,.22); border-radius: 99px; margin-bottom: 0; }
+.care-card.care-fail { background: #2A1C17; border-color: #B5673A; }
+.care-fail .care-t span { color: #CDB9AC; }
+@media (max-width: 359px) { .pf-when { font-size: 14.5px; } .care-fail .care-t b { font-size: 15.5px; } }
+@media (max-height: 600px) {
+  .pf-panel { padding: 18px 18px 16px; }
+  .pf-ic { width: 72px; height: 57px; margin-bottom: 10px; }
+  .pf-when { margin-bottom: 10px; }
+  .pf-text, .pf-price { margin-bottom: 12px; }
+}

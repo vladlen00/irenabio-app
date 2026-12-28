@@ -411,10 +411,19 @@ function funnelInternal() {
 }
 // Метка источника и номер устройства для заказа (17.12.2026): по ним сводка считает оплаты из базы.
 // Почты и имени здесь нет. Наши устройства (?internal=1) метку не шлют. Любой сбой = пусто, оплату не держим.
+// Касса открыта из окна «Оплата не прошла» или его карточки (28.12.2026): заказ получает src=okno_oplata, воронка - прежний
+// источник. Живёт час в этой вкладке, чтобы пережить уход на страницу кассы. «Назад» с кассы и другой вход в неё снимают.
+const ORDER_SRC_KEY = "irenabio_order_src";
+function setOrderSrc(src) {
+  try { if (src) sessionStorage.setItem(ORDER_SRC_KEY, JSON.stringify({ src, t: Date.now() })); else sessionStorage.removeItem(ORDER_SRC_KEY); } catch (e) {}
+}
+function orderSrc() {
+  try { const j = JSON.parse(sessionStorage.getItem(ORDER_SRC_KEY) || "null"); return j && Date.now() - j.t < 3600000 ? j.src : ""; } catch (e) { return ""; }
+}
 function orderMark() {
   try {
     if (funnelInternal()) return {};
-    const src = funnelSrc(), did = funnelDevice().did;
+    const src = orderSrc() || funnelSrc(), did = funnelDevice().did;
     return Object.assign({}, src ? { src } : {}, did ? { did } : {});
   } catch (e) { return {}; }
 }
@@ -2692,6 +2701,7 @@ let checkoutBackTo = null;
 function checkoutBack() {
   const t = checkoutBackTo;
   checkoutBackTo = null;
+  setOrderSrc("");
   if (t === "subscription") { openSubscription(); return; }
   if (t === "login") { showLogin(); return; }
   if (t === "home") { backToHome(); return; }
@@ -3159,6 +3169,7 @@ function renderLive(data, completed) {
 // Рендер дома из ответа get-home (реальные данные)
 function renderHome(data) {
   if (paidBack) trackPaid();   // вошедшая вернулась с Tribute или Lava с успехом, и доступ открыт
+  payTriedAt = (readPayTry() || {}).ts || payTriedAt;   // для окна «Оплата не прошла»: только что платила
   clearPayTry();   // дом = доступ есть, неудачная попытка оплаты больше не актуальна
   homeData = data;   // сохраняем для экранов спринт/день и обновления прогресса
   navStack = [];     // дом - основание стека: пришли сюда, история пройдена
@@ -3293,6 +3304,8 @@ function renderHome(data) {
   const onceWarn = subOnce && onceLeft != null && onceLeft <= 3;
   const subCardEl = document.getElementById("home-sub-card");
   if (subCardEl) subCardEl.classList.toggle("home-sub-warn", onceWarn);
+  // В отсрочке про оплату говорит карточка наверху (28.12.2026), внизу не повторяем. Сервер без неё - нижняя остаётся.
+  if (subCardEl) subCardEl.hidden = subGrace && !!(data.pay_fail || data.end_card);
   if (subTitleEl) subTitleEl.textContent = subGrace ? "Оплата не прошла"
     : onceWarn ? "Продлите доступ"
     : subOnce ? "Оплачено без автопродления"
@@ -3659,7 +3672,7 @@ function renderSubscription(sub) {
   box.innerHTML = html;
   if (wireRenew) {
     const rb = document.getElementById("sub-renew");
-    if (rb) rb.addEventListener("click", function () { hideContentViews(); checkoutBackTo = "subscription"; showCheckout(); });
+    if (rb) rb.addEventListener("click", function () { setOrderSrc(""); hideContentViews(); checkoutBackTo = "subscription"; showCheckout(); });
   }
   if (wireRenewOnce) {
     const ob = document.getElementById("sub-renew-once");
@@ -3730,6 +3743,7 @@ async function refreshHomeQuiet() {
   const r = await carePost(GET_HOME_URL);
   if (r.state !== "ok" || !r.data.access) return;
   homeData = r.data;
+  if (!homeData.pay_fail) closePayFail();
   if (els.viewHome && !els.viewHome.hidden) { const y = window.scrollY; renderHome(homeData); window.scrollTo(0, y); }
 }
 // То же для экрана «Подписка» под окном: прокрутку и окно не трогаем, без «Загружаем». Не ответил сервер - остаётся как
@@ -3743,7 +3757,8 @@ async function refreshSubQuiet() {
   renderSubscription(r.data.subscription);
   window.scrollTo(0, y);
 }
-function goPay(backTo, kept) {
+function goPay(backTo, kept, src) {
+  setOrderSrc(src || "");
   if (kept) setKeptPrice(kept);
   hideContentViews(); checkoutBackTo = backTo; showCheckout();
 }
@@ -3929,6 +3944,8 @@ const CARE_IC = {
 function renderCare(data, sprint, done, total) {
   const box = document.getElementById("home-care");
   if (!box) return;
+  if (!data.pay_fail) closePayFail();   // оплатила или срок вышел: окно больше не о чем
+  else { renderPayFailCard(box, data.pay_fail); return; }
   const e = data.end_card, m = e ? null : data.remind_card, kind = e ? "end" : "remind";
   let hidden = "";
   try { hidden = localStorage.getItem(CARE_HIDE_KEY) || ""; } catch (x) {}
@@ -3973,6 +3990,121 @@ function renderCare(data, sprint, done, total) {
     try { localStorage.setItem(CARE_HIDE_KEY, kind + ":" + today); } catch (x) {}
     box.hidden = true; box.innerHTML = "";
   });
+}
+
+// ===================== ОКНО «ОПЛАТА НЕ ПРОШЛА» (28.12.2026) =====================
+// Показывать ли, дату, цены и «касса попробует сама» решает сервер (get-home: pay_fail). Здесь только показ.
+// Раз в день, не поверх звука, видео, кассы и других окон. Закрывается только кнопкой. Потом наверху главной остаётся карточка.
+const PAY_FAIL_KEY = "irenabio_payfail_day";
+const PAY_FAIL_SRC = "okno_oplata";
+const PAY_FAIL_IC = '<svg class="pf-ic" viewBox="0 0 96 76" aria-hidden="true"><rect x="4" y="6" width="74" height="52" rx="9" fill="#6B4A85"/>' +
+  '<rect x="4" y="18" width="74" height="11" fill="#2E1C38"/><rect x="13" y="41" width="24" height="6" rx="3" fill="#CDB4DE"/>' +
+  '<circle cx="74" cy="54" r="19" fill="#FF2D3F" stroke="#1F1824" stroke-width="5"/>' +
+  '<path d="M67.5 47.5l13 13M80.5 47.5l-13 13" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>';
+const PAY_WAIT_MS = 15 * 60000;
+var payTriedAt = 0;      // когда уходила платить; var: renderHome может прийти раньше этой строки
+let payFailShown = "";   // запасная отметка дня: localStorage может быть закрыт
+let payFailBack = null;  // куда вернуть фокус
+const payFailOpen = () => { const el = document.getElementById("pay-fail"); return !!el && !el.hidden; };
+const payFailRetryText = (p) => p.retry === "tomorrow" ? "Завтра утром попробуем ещё раз" : p.retry === "today" ? "Сегодня попробуем ещё раз" : "";
+const payFailEndText = (p) => "Доступ закроется " + dayWords(p.access_end_on);
+async function sendPayFail(ref) {
+  try {
+    const token = await getToken();
+    if (!token) return;
+    await fetch(routeUrl(MEMBER_EVENT_URL), { method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token }, body: JSON.stringify({ ev: "pay_fail", ref }) });
+  } catch (e) {}
+}
+// Играет звук или видео. Плеер в iframe состояние не отдаёт: фокус внутри него значит, что она его трогала.
+function mediaBusy() {
+  if (Array.from(document.querySelectorAll("audio, video")).some((m) => !m.paused && !m.ended)) return true;
+  const a = document.activeElement;
+  return !!a && a.tagName === "IFRAME" && a.offsetParent !== null;
+}
+function payFailBlocked() {
+  if (document.hidden || mediaBusy() || document.querySelector(".sheet:not([hidden])")) return true;
+  if ([els.viewCheckout, els.viewLavaReturn, els.viewLavaCurrency, els.viewPassword].some((v) => v && !v.hidden)) return true;
+  // Только что уходила платить: ответ кассы может ещё ехать, говорить «не прошла» рано.
+  return Date.now() - payTriedAt < PAY_WAIT_MS;
+}
+function maybePayFail() {
+  const p = homeData && homeData.pay_fail;
+  if (!p || payFailOpen()) return;
+  const mark = p.today + ":" + p.access_end_on;
+  let seen = payFailShown;
+  try { seen = localStorage.getItem(PAY_FAIL_KEY) || seen; } catch (e) {}
+  if (seen === mark || payFailBlocked()) return;
+  payFailShown = mark;
+  try { localStorage.setItem(PAY_FAIL_KEY, mark); } catch (e) {}
+  openPayFail(p);
+}
+function openPayFail(p) {
+  let el = document.getElementById("pay-fail");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pay-fail"; el.className = "pf"; el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener("keydown", (e) => {   // фокус не уходит под окно
+      if (e.key !== "Tab") return;
+      const b = el.querySelectorAll("button"), first = b[0], last = b[b.length - 1], a = document.activeElement;
+      if (e.shiftKey ? a !== last : a === last) { e.preventDefault(); (e.shiftKey ? (a === first ? last : first) : first).focus(); }
+    });
+  }
+  const retry = payFailRetryText(p), cur = (n) => escapeHtml(priceText({ amount: n, currency: p.currency })).replace(/ /g, "\u00A0");
+  const later = p.retry === "tomorrow" ? "Подожду до завтра" : p.retry === "today" ? "Подожду" : p.last_day ? "Не сейчас" : "Напомнить завтра";
+  el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pf-title" aria-describedby="pf-text" tabindex="-1">' + PAY_FAIL_IC +
+    '<h2 id="pf-title">Оплата не прошла</h2>' +
+    '<p class="pf-when' + (retry ? " pf-retry" : "") + '">' + escapeHtml(retry || payFailEndText(p)) + '</p>' +
+    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. ' +
+      (retry ? "Пополни карту сегодня или продли сейчас другой." : "Попробуй ещё раз, можно другой картой.") + '</p>' +
+    (p.new_amount ? '<p class="pf-price">Твоя цена остаётся <b>' + cur(p.amount) + ' в\u00A0месяц</b>, <span>для новых уже ' + cur(p.new_amount) + '</span></p>' : "") +
+    '<button type="button" class="sub-primary" id="pf-pay">Продлить</button><button type="button" class="sub-ghost" id="pf-later">' + later + '</button></div>';
+  el.querySelector("#pf-pay").addEventListener("click", () => { sendPayFail("pay"); closePayFail(); payFailPay(p); });
+  el.querySelector("#pf-later").addEventListener("click", () => { sendPayFail("later"); closePayFail(); });
+  payFailBack = document.activeElement;
+  el.hidden = false;
+  document.body.classList.add("pf-lock");
+  const box = document.getElementById("home-care"); if (box) box.hidden = true;   // карточка наверху появляется после кнопки
+  el.querySelector(".pf-panel").focus({ preventScroll: true });
+  sendPayFail("seen");
+}
+function closePayFail() {
+  if (!payFailOpen()) return;
+  document.getElementById("pay-fail").hidden = true;
+  document.body.classList.remove("pf-lock");
+  const box = document.getElementById("home-care"), p = homeData && homeData.pay_fail;
+  if (box && p) renderPayFailCard(box, p);
+  try { if (payFailBack && payFailBack !== document.body) payFailBack.focus({ preventScroll: true }); } catch (e) {}
+  payFailBack = null;
+}
+// Касса с её ценой, как с экрана «Подписка».
+function payFailPay(p) {
+  setCoSubGrace(true);
+  goPay("home", p.kept ? { amount: p.amount, currency: p.currency } : null, PAY_FAIL_SRC);
+}
+function renderPayFailCard(box, p) {
+  box.hidden = payFailOpen();
+  box.innerHTML = '<div class="care-card care-fail"><div class="care-head"><div class="care-t"><b>' +
+    escapeHtml(payFailRetryText(p) || payFailEndText(p)) + '</b><span>Оплата не прошла</span></div></div>' +
+    '<button type="button" class="sub-primary care-go">Продлить</button></div>';
+  box.querySelector(".care-go").addEventListener("click", () => payFailPay(p));
+}
+// Приложение вернули из фона: новый день или оплата в другом окне. Перечитываем дом не чаще раза в минуту и только
+// если окно ещё нужно или день сменился. После ухода на оплату проверяем чаще: карточка исчезает, как только деньги дошли.
+let payFailAt = Date.now(), payFailDay = new Date().toDateString();
+async function recheckPayFail() {
+  const day = new Date().toDateString();
+  if (document.hidden || !homeData || (!homeData.pay_fail && day === payFailDay) || Date.now() - payFailAt < 60000) return;
+  payFailAt = Date.now(); payFailDay = day;
+  await refreshHomeQuiet();
+  maybePayFail();
+}
+document.addEventListener("visibilitychange", recheckPayFail);
+window.addEventListener("pageshow", (e) => { if (e.persisted) recheckPayFail(); });
+function watchPaid() {
+  if (!homeData || !homeData.pay_fail || Date.now() - payTriedAt > PAY_WAIT_MS) return;
+  [4000, 12000, 30000].forEach((ms) => setTimeout(() => { if (homeData && homeData.pay_fail) refreshHomeQuiet(); }, ms));
 }
 
 // Тумблер темы УДАЛЁН (редизайн, шаг A): схема теперь одна - тёмная. Атрибут data-theme="dark"
@@ -6410,6 +6542,9 @@ async function routeHomeOrCheckout(opts) {
       renewIntent = false;
       const dl = takePendingDeepLink();   // прямая ссылка на раздел (#/day/..., #/relax...), в т.ч. после входа
       if (dl) openDeepLink(dl); else openReturnDay();
+      watchPaid();
+      // Ссылка в мини-апп или на окно отключения: там своё, покажем при следующем открытии.
+      if (!dl || !["off", "relax", "podruzhka"].includes(dl.key)) maybePayFail();
       return;
     }
     noAccess(home.reason);       // сервер ответил и сказал: доступа нет
