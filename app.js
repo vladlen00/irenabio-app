@@ -318,6 +318,7 @@ const OFFER_IN_URL = (function () { try { return !!new URLSearchParams(location.
 // один раз, d = "<способ>:<как>" (ok | fail | cancel - по адресу возврата, site - WayForPay без исхода, back - кнопкой «назад»).
 const PAY_OUT_KEY = "irenabio_pay_out";
 function payLeave(method, d) {
+  coLeft = true;
   track("pay_redirect", d || method);
   try { sessionStorage.setItem(PAY_OUT_KEY, method); } catch (e) {}
 }
@@ -328,7 +329,7 @@ function payReturned(method, how) {
 }
 // Оплата подтверждена сервером (17.12.2026), d = способ. Только по метке попытки с ЭТОГО устройства: старая ссылка
 // возврата и ссылки ручного доступа не считаются. Номер заказа и почту не шлём.
-function trackPaid() { const t = readPayTry(); if (t) track("paid_ok", t.method, true); }
+function trackPaid(method) { const m = method || (readPayTry() || {}).method; if (m) track("paid_ok", m, true); }
 const trackOnce = new Set();
 function funnelSid() {
   const day = new Date().toISOString().slice(0, 10);
@@ -913,7 +914,8 @@ function checkoutFillPrograms() {
 function payBtnLabel() {
   const f = coFailState();
   if (f && f.retry) return "Попробовать ещё раз";   // Европа после отказа WayForPay (03.12.2026)
-  return "Оплатить картой";
+  const w = coShort() ? coWallet() : "";
+  return "Оплатить картой" + (w ? " или " + w : "");
 }
 // Цена на кассе ТОЛЬКО с сервера (get-public, priceNow), руками не пишется (24.11.2026):
 //   карточка тарифа «11 €/мес» - пока ответа нет, место под цену пустое (is-empty, 26.11.2026):
@@ -933,6 +935,7 @@ function checkoutFillPrice() {
   coFillRub();
   coBarPaint();
   coStepFill();   // цена могла приехать, когда шаг почты уже открыт
+  coShortFill();
   const btn = els.btnPay;
   if (btn) {
     btn.dataset.label = payBtnLabel();
@@ -1013,8 +1016,11 @@ function coStepFill() {
   const k = document.getElementById("co-step-kept");
   if (k) { k.textContent = keptPriceOv ? "Твоя цена сохраняется: " + priceLive().replace(" ", "\u00A0") + "\u00A0/мес" : ""; k.hidden = !keptPriceOv; }
 }
+// Вошедшая платит без шага почты (28.12.2026): в счётчик уходит "<способ>:direct", строка «Шаг почты» таких не считает.
+const coLocked = () => !!els.email && els.email.readOnly && emailValid(normalizeEmail(els.email.value));
+const coD = (m) => m + (coLocked() ? ":direct" : "");
 // via: "main" | "bar" - основная или нижняя кнопка (для счётчика), у других способов пусто.
-const coVia = (m, via) => coStepName(m) + (via ? ":" + via : "");
+const coVia = (m, via) => coD(coStepName(m)) + (via ? ":" + via : "");
 function coStepOpen(m, quiet, via) {
   const box = document.getElementById("co-step"), view = els.viewCheckout;
   if (!box || !view) return;
@@ -1048,10 +1054,15 @@ function coStepClose(keepHistory) {
 function coStepBack(fromPop) {
   coStepClose(fromPop); clearErrors();
   if (coFailState()) { window.scrollTo(0, 0); return; }
+  if (coLocked()) return;   // шага не было, она и так у кнопок
   const p = document.getElementById("plans"); if (p) p.scrollIntoView({ block: "center" });
 }
-function coGoBusy(text) { const b = document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
+function coGoBusy(text) { const b = coPay ? coPayBtn : document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
 function coGoFree() {
+  if (coPay) {
+    coPay = ""; coPayBtn = null;
+    coPayBtns().forEach((x) => { x.disabled = false; x.textContent = x.dataset.label; });
+  }
   const b = document.getElementById("btn-go");
   if (!b) return;
   b.disabled = false; b.textContent = b.dataset.label;
@@ -1069,14 +1080,65 @@ function coStepGo(via) {
   ({ wfp: goCheckoutSubmit, tribute: goTribute, lava: goLavaEuro, lava_other: goLavaCurrency })[coStep]();
 }
 
-// Основная кнопка кассы: "" - WayForPay, "rub" - Tribute, "by" - Lava EUR (после неудачи Lava - Tribute).
+// ОПЛАТА БЕЗ ШАГА ПОЧТЫ (28.12.2026). Вошедшая: почта из сессии, заказ создаём сразу. Гостья: прежний шаг почты.
+// coPay - способ, пока ждём заказ: второе нажатие любой кнопки оплаты дало бы второй заказ.
+let coPay = "", coPayBtn = null, coLeft = false;
+const coPayBtns = () => ["btn-pay", "btn-pay-rub", "to-lava-currency"].map((id) => document.getElementById(id)).filter((b) => b && b.dataset.label);
+async function coPress(m, via) {
+  if (coPay) return;
+  if (!sb || !hasStoredSession()) { coStepOpen(m, false, via); return; }
+  coLeft = false; coPay = m;
+  coPayBtn = m === "lava_other" ? null : document.getElementById(m === "wfp" ? "btn-pay" : m === "tribute" && !via ? "to-lava-currency" : "btn-pay-rub");
+  coPayBtns().forEach((b) => { b.disabled = true; });
+  if (!coLocked()) lockCheckoutEmail(await sessionEmail());   // нажала раньше, чем подставилась почта
+  if (!coLocked()) { coGoFree(); coStepOpen(m, false, via); return; }   // вход протух: как гостья
+  track("pay_try", coVia(m, via));
+  try { await ({ wfp: goCheckoutSubmit, tribute: goTribute, lava: goLavaEuro, lava_other: goLavaCurrency })[m](); } catch (e) { showFormError(CO_FAIL_MSG); }
+  if (coLeft) return;   // уходим на страницу оплаты, кнопка остаётся занятой
+  coGoFree();
+  if (els.viewCheckout.hidden) return;
+  const err = els.formError.hidden ? "" : els.formError.textContent;
+  applyCountryPay();
+  if (!err) return;
+  showFormError(err);
+  const r = els.formError.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) els.formError.scrollIntoView({ block: "center" });
+}
+// Основная кнопка кассы: "" - WayForPay (после неудачи бывает Tribute), "rub" - Tribute, "by" - Lava EUR (после неудачи Lava - Tribute).
+function coMainMethod() {
+  const f = coFailState(), r = payRegion();
+  if (r === "") return f && f.next === "tribute" ? "tribute" : "wfp";
+  return r !== "by" || (f && f.next === "tribute") ? "tribute" : "lava";
+}
 function coMainPay(via) {
-  if (payRegion() === "") { coStepOpen("wfp", false, via); return; }
+  if (payRegion() === "") { coPress("wfp", via); return; }
   coRubPay(via);
 }
-function coRubPay(via) {
-  const fb = coFailState();
-  coStepOpen(payRegion() !== "by" || (fb && fb.next === "tribute") ? "tribute" : "lava", false, via);
+function coRubPay(via) { coPress(coRubMethod(), via); }
+function coRubMethod() { return payRegion() === "" ? "tribute" : coMainMethod(); }
+
+// КОРОТКАЯ КАССА (28.12.2026): вошла, и подписка у неё уже была (дом открылся, экран «Подписка» или ответ «закончилась»).
+// Гостьи и новенькие видят прежнюю кассу.
+let coMember = false;
+function coShort() { return coMember && hasStoredSession(); }
+function coWallet() { return isAppleMobile() ? "Apple Pay" : /Android/i.test(navigator.userAgent || "") ? "Google Pay" : ""; }
+function coShortFill() {
+  const view = els.viewCheckout, sub = document.getElementById("co-short-sub"), sum = document.getElementById("co-sum-note"), vpn = document.getElementById("co-vpn-note");
+  if (!view || !sub || !sum || !vpn) return;
+  const short = coShort(), region = payRegion(), w = coWallet(), m = coMainMethod(), direct = coLocked() && !coStep;
+  view.classList.toggle("co-short", short);
+  sub.hidden = !short || region !== "";
+  sub.textContent = "Введи карту заново, той же или другой." + (w ? " С " + w + " вводить ничего не нужно." : "");
+  // «Ты вошла как ...» - мелко в самый низ, на обычной кассе на прежнем месте.
+  const who = document.getElementById("checkout-session"), at = short ? document.querySelector("#view-checkout .pay-docs") : document.getElementById("plans");
+  if (who && at && at.nextElementSibling !== who) at.after(who);
+  const first = document.getElementById(m === "wfp" ? "btn-pay" : "btn-pay-rub");
+  sum.textContent = direct ? coStepNote(m) : "";
+  sum.hidden = !sum.textContent;
+  if (!sum.hidden && first.nextElementSibling !== sum) first.after(sum);
+  vpn.hidden = !(direct && m === "tribute" && region === "rub");
+  const last = ["co-inapp-note", "pay-sbp-note", "pay-cancel-note"].map((id) => document.getElementById(id)).find((e) => e && !e.hidden);
+  if (!vpn.hidden && last && last.nextElementSibling !== vpn) last.after(vpn);
 }
 
 // ===== НИЖНЯЯ КНОПКА КАССЫ (19.12.2026) =====
@@ -1285,6 +1347,8 @@ function coHintSync() {
 
 // --- сообщения об ошибке ---
 function showEmailError(msg) {
+  // Почта из сессии, поправить её здесь нельзя: ошибка стоит под кнопками (28.12.2026).
+  if (msg && coLocked()) { showFormError("Платёжная система не приняла твою почту. Напиши нам: " + SUPPORT.email + ", поможем оплатить."); return; }
   // Ошибка почты, а шаг закрыт (Lava вернула на кассу): открываем шаг, иначе ошибку не к чему приложить.
   if (msg && !coStep) coStepOpen(coStepLast || "lava_other", true);
   els.emailError.textContent = msg || "";
@@ -1571,7 +1635,7 @@ async function goCheckoutSubmit() {
   if (!email) return;
   state.method = "wayforpay";
   state.email = email;
-  track("pay_click", "wfp");
+  track("pay_click", coD("wfp"));
   clearLavaReturn();   // WFP не использует stash; чистим, чтобы бут на возврате не ушёл в заглушку
   coGoBusy("Открываем оплату...");
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
@@ -1649,7 +1713,7 @@ const EU_TRIBUTE_LABEL = "Оплатить картой через другой 
 // Гостья и обычная покупательница видят обычное «Открой доступ к приложению» (16.12.2026).
 let coSubGrace = false;
 function coTitleText(fail) {
-  return fail ? "Оплата не прошла" : coSubGrace ? "Продли подписку" : "Открой доступ к приложению";
+  return fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
 }
 function setCoSubGrace(on) {
   coSubGrace = !!on;
@@ -1791,6 +1855,7 @@ function applyCountryPay() {
   if (fail) track("co_reserve", fail.t.why || "left", true);
   if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : rubFail ? "rub_card" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
   if (euRetry) track("co_reserve", "wfp_retry", true);
+  coShortFill();
   coBarWatch();   // основная кнопка могла смениться
 }
 // --- Tribute: карта (любая, включая российские) или СБП, обе с автопродлением ---
@@ -1803,7 +1868,7 @@ async function goTribute() {
   if (!email) return;
   state.method = "tribute";
   state.email = email;
-  track("pay_click", "tribute");
+  track("pay_click", coD("tribute"));
   coGoBusy("Готовим оплату...");
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_TRIBUTE_ORDER_URL, {
@@ -1832,7 +1897,7 @@ function goLavaCurrency() {
   if (!email) return;
   state.method = "lava";
   state.email = email;
-  track("pay_click", "lava");
+  track("pay_click", coD("lava"));
   showLavaCurrency();
 }
 // --- Беларусь: первая кнопка кассы -> сразу счёт Lava в евро, без экрана выбора способа ---
@@ -1843,9 +1908,9 @@ function goLavaEuro() {
   state.method = "lava";
   state.email = email;
   state.lavaCurrency = "EUR";
-  track("pay_click", "lava");
-  onLavaPay({
-    btn: document.getElementById("btn-go"),
+  track("pay_click", coD("lava"));
+  return onLavaPay({
+    btn: coPay ? coPayBtn : document.getElementById("btn-go"),
     errEl: document.getElementById("form-error"),
     hint: document.getElementById("pay-by-hint"),
   });
@@ -1885,7 +1950,7 @@ async function onLavaPay(ui) {
   const hint = ui ? ui.hint : document.getElementById("lavacur-hint");
   const label = (btn && btn.dataset.label) || "Оплатить";
   const sbp = state.lavaCurrency === "SBP";
-  if (btn && btn.disabled) return;   // уже ждём счёт: второй клик дал бы второй инвойс
+  if (btn && btn.disabled && !coPay) return;   // уже ждём счёт: второй клик дал бы второй инвойс
   // co_method (25.11.2026): какой способ Lava выбран на последнем шаге перед счётом. У WFP и
   // Tribute способ виден по pay_try/pay_click, у Lava там только «lava» до выбора валюты.
   track("co_method", sbp ? "lava_sbp" : (state.lavaCurrency === "EUR" ? "lava_eur" : "lava_rub"));
@@ -1909,7 +1974,7 @@ async function onLavaPay(ui) {
   if (data.error === "price_changed") {
     if (btn) { btn.disabled = false; btn.textContent = label; }
     if (hint) hint.hidden = true;
-    if (!(data.kept && coStep)) showCheckout();   // Минск: с шага почты при прежней цене не уходим
+    if (!coPay && !(data.kept && coStep)) showCheckout();   // Минск: с шага почты при прежней цене не уходим
     onPriceChanged(data); return;
   }
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
@@ -1921,7 +1986,7 @@ async function onLavaPay(ui) {
   }
   // Lava строже нас по email (напр. отбивает несуществующий домен) -> возвращаем на экран 1 к полю почты.
   if (data.error === "invalid_email") {
-    showCheckout();
+    if (!coPay) showCheckout();
     showEmailError(CO_EMAIL_PAY_HINT);
     return;
   }
@@ -2004,6 +2069,7 @@ window.addEventListener("pageshow", (e) => {
   // Отпускаем кнопки и перерисовываем порядок по метке.
   if (e && e.persisted && els.viewCheckout && !els.viewCheckout.hidden) {
     coStepClose(true);
+    coGoFree();
     applyCountryPay();
   }
   if (readLavaReturn() && els.viewLavaCurrency && !els.viewLavaCurrency.hidden) showPayWait();
@@ -2443,10 +2509,10 @@ els.form.addEventListener("submit", (e) => {
 });
 {
   const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", (e) => { e.preventDefault(); fn(e); }); };
-  // Кнопки способов только открывают шаг почты (17.12.2026), заказ создаёт coStepGo.
-  bind("btn-pay", () => coStepOpen("wfp", false, "main"));
-  bind("to-lava-currency", () => coStepOpen("tribute"));   // "": вторая кнопка -> Tribute
-  bind("pay-other", () => { track("co_reserve_click", (readPayTry() || {}).why || ""); coStepOpen("lava_other"); }); // «Резервный способ оплаты» -> экран 2 (Lava)
+  // Гостье кнопки способов открывают шаг почты (17.12.2026), заказ создаёт coStepGo. Вошедшей - сразу заказ (coPress).
+  bind("btn-pay", () => coPress("wfp", "main"));
+  bind("to-lava-currency", () => coPress("tribute"));   // "": вторая кнопка -> Tribute
+  bind("pay-other", () => { track("co_reserve_click", (readPayTry() || {}).why || ""); coPress("lava_other"); }); // «Резервный способ оплаты» -> экран 2 (Lava)
   bind("btn-pay-rub", () => coRubPay("main"));
   bind("co-step-back", () => coStepBack());
   bind("co-typo-fix", coTypoFix);
@@ -2755,6 +2821,7 @@ async function fillCheckoutSession() {
   const email = await fillSessionBlock("checkout-session", "checkout-session-email");
   const g = document.getElementById("checkout-guest-login"); if (g) g.hidden = !!email;
   lockCheckoutEmail(email);
+  coShortFill();
   if (email) loadKeptPrice();   // вошедшая на кассе: узнать, сохраняется ли её прежняя цена
 }
 // Прежняя цена вошедшей (01.12.2026): тот же web-subscription, что экран подписки. Нет ответа - обычная цена,
@@ -2795,6 +2862,7 @@ async function sessionExit(target) {
   forgetEmail();
   setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
   setCoSubGrace(false);
+  coMember = false;
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
   lockCheckoutEmail(null);
   if (target === "login") showLogin(); else showStart();
@@ -2830,6 +2898,7 @@ function showCheckout() {
   els.viewAccess.hidden = true;
   clearLavaReturn();   // ушли на чекаут -> сбрасываем незавершённый Lava-возврат (ложный мост)
   coStepClose(true);   // касса всегда открывается с кнопок
+  coGoFree();
   els.viewCheckout.hidden = false;
   fillCheckoutSession();   // блок выхода для залогиненной; без сессии остаётся скрытым
   // существующая инициализация чекаута (ровно как было на старте) - оплатная ветка не тронута
@@ -2842,7 +2911,7 @@ function showCheckout() {
   // Прямой заход на кассу (?buy=1): витрины не было, цены ещё нет. Догружаем и дописываем.
   if (!publicData) loadPublicLibrary().then(updateRecurrentNote).catch(() => {});
   applyCountryPay();
-  coReviews();
+  if (!coShort()) coReviews();
   // d = откуда пришла (10.11.2026): метку ставит тот, кто открывает кассу (checkoutFrom), и она
   // гасится здесь же. Внутренние возвраты на кассу (назад с выбора валюты и т.п.) идут с пустой d.
   track("checkout", checkoutFrom, true);
@@ -3171,6 +3240,7 @@ function renderHome(data) {
   if (paidBack) trackPaid();   // вошедшая вернулась с Tribute или Lava с успехом, и доступ открыт
   payTriedAt = (readPayTry() || {}).ts || payTriedAt;   // для окна «Оплата не прошла»: только что платила
   clearPayTry();   // дом = доступ есть, неудачная попытка оплаты больше не актуальна
+  coMember = true;
   homeData = data;   // сохраняем для экранов спринт/день и обновления прогресса
   navStack = [];     // дом - основание стека: пришли сюда, история пройдена
   const completed = new Set((data.progress && data.progress.completed_day_ids) || []);
@@ -3538,6 +3608,7 @@ function rowsHtml(rows) {
 const CANCEL_BTN_HTML = '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>';
 
 function renderSubscription(sub) {
+  coMember = true;
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   setCoSubGrace(sub.status === "grace");
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
@@ -3715,7 +3786,7 @@ async function renewOnceFromSubscription() {
   hideContentViews(); checkoutBackTo = "subscription"; showCheckout();
   await fillCheckoutSession();   // почта залогиненной в поле кассы (readCheckoutEmail читает его)
   state.lavaCurrency = "SBP";
-  track("pay_try", "lava");
+  track("pay_try", coD("lava"));
   goLavaCurrency();
   const r = document.querySelector('input[name="lavacur"][value="SBP"]');
   if (r) { r.checked = true; paintCur(); }
@@ -4734,6 +4805,7 @@ function onPriceChanged(data) {
   // Прежняя цена (17.12.2026): остаёмся на шаге почты, над «Перейти к оплате» встаёт «Твоя цена сохраняется: 11 € /мес»
   // (coStepFill), следующее нажатие создаёт заказ. Цена выросла - назад к кнопкам, где новая сумма.
   if (!data.kept) coStepBack();
+  if (data.kept && coLocked()) showFormError("Твоя цена сохраняется: " + scPrice(data.price) + " в месяц. Нажми кнопку оплаты ещё раз.");
   if (!data.kept) showFormError("Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
   track("pay_error", data.kept ? "price_kept" : "price_changed");
   return true;
@@ -6489,6 +6561,7 @@ async function routeHomeOrCheckout(opts) {
   // "прогресс сохранён", кнопка оформить). no_account / no_subscription -> чекаут: у них
   // строки подписки нет, экрану подписки показывать нечего. paidFallback по-прежнему первый.
   const noAccess = (reason) => {
+    if (reason === "expired") coMember = true;
     if (paidFallback) return paidFallback();
     // Вошла, но доступа нет, и пришла по стикеру ?free= (25.11.2026): бесплатный день публичный,
     // открываем его, как гостье. Касса и «ЗАКОНЧИЛАСЬ» - на следующих заходах, как раньше.

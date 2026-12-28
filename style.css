@@ -1540,6 +1540,12 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 @media (prefers-reduced-motion: reduce) { .co-bar { transition: none; } }
 #view-checkout.co-fail .co-fan { display: none; }
 
+/* КОРОТКАЯ КАССА (28.12.2026): вошедшая, у которой уже была подписка. Только цена и кнопки. */
+#view-checkout.co-short .co-fan, #view-checkout.co-short .co-in, #view-checkout.co-short .co-rev, #view-checkout.co-short .co-bar { display: none !important; }
+#view-checkout.co-short:not(.co-fail) { padding-bottom: 0; }
+#view-checkout.co-short #co-short-sub { margin-bottom: 20px; line-height: 1.45; text-wrap: balance; }
+#view-checkout.co-short #checkout-session { font-size: 12px; margin-top: 12px; }
+
 /* Касса 16.12.2026: «Что внутри:», плашка тренировок, список, отзывы под кнопками. */
 /* Заголовок строго в одну строку: 24px, на узких экранах меньше. Экраны «Оплата не прошла» - как были. */
 #view-checkout:not(.co-fail) #co-title { font-size: min(24px, 6.3vw); white-space: nowrap; margin-bottom: 10px; }
