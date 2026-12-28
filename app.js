@@ -1120,6 +1120,10 @@ function coRubMethod() { return payRegion() === "" ? "tribute" : coMainMethod();
 // КОРОТКАЯ КАССА (28.12.2026): вошла, и подписка у неё уже была (дом открылся, экран «Подписка» или ответ «закончилась»).
 // Гостьи и новенькие видят прежнюю кассу.
 let coMember = false;
+// Платила ли она картой с автопродлением: от этого зависит «Введи карту заново». Подарок, ручной доступ, разовая оплата и
+// перенесённые из старого клуба без тарифа - нет. Пока ответа web-subscription нет (false) - нейтральный текст, он верен для всех.
+let coCard = false;
+function coPaidByCard(sub) { return !!sub && ["wayforpay", "lava", "tribute"].includes(sub.source) && sub.pay_mode !== "once" && !!sub.plan; }
 function coShort() { return coMember && hasStoredSession(); }
 function coWallet() { return isAppleMobile() ? "Apple\u00A0Pay" : /Android/i.test(navigator.userAgent || "") ? "Google\u00A0Pay" : ""; }
 function coShortFill() {
@@ -1128,7 +1132,7 @@ function coShortFill() {
   const short = coShort(), region = payRegion(), w = coWallet(), m = coMainMethod(), direct = coLocked() && !coStep;
   view.classList.toggle("co-short", short);
   sub.hidden = !short || region !== "";
-  sub.textContent = "Введи карту заново, той же или другой." + (w ? " С " + w + " вводить ничего не нужно." : "");
+  sub.textContent = (coCard ? "Введи карту заново, той же или другой." : "Оплатить можно любой картой.") + (w ? " С " + w + " вводить ничего не нужно." : "");
   // «Ты вошла как ...» - мелко в самый низ, на обычной кассе на прежнем месте.
   const who = document.getElementById("checkout-session"), at = short ? document.querySelector("#view-checkout .pay-docs") : document.getElementById("plans");
   if (who && at && at.nextElementSibling !== who) at.after(who);
@@ -2838,6 +2842,7 @@ async function loadKeptPrice() {
     const r = await sbFetch(WEB_SUB_URL, { method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token } }, { retry: true });
     const sub = r.state === "ok" && r.data && r.data.ok ? r.data.subscription : null;
+    if (sub) coCard = coPaidByCard(sub);
     setKeptPrice(sub && sub.kept_price);
     setCoSubGrace(sub && sub.status === "grace");
     if (els.viewCheckout && !els.viewCheckout.hidden) checkoutFillPrice();
@@ -2867,7 +2872,7 @@ async function sessionExit(target) {
   forgetEmail();
   setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
   setCoSubGrace(false);
-  coMember = false;
+  coMember = coCard = false;
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
   lockCheckoutEmail(null);
   if (target === "login") showLogin(); else showStart();
@@ -3246,6 +3251,8 @@ function renderHome(data) {
   payTriedAt = (readPayTry() || {}).ts || payTriedAt;   // для окна «Оплата не прошла»: только что платила
   clearPayTry();   // дом = доступ есть, неудачная попытка оплаты больше не актуальна
   coMember = true;
+  // Отказ списания и отключённое продление бывают только у оплаченной подписки: касса сразу с верным текстом.
+  if (data.pay_mode !== "once" && (data.status === "grace" || data.cancelled)) coCard = true;
   homeData = data;   // сохраняем для экранов спринт/день и обновления прогресса
   navStack = [];     // дом - основание стека: пришли сюда, история пройдена
   const completed = new Set((data.progress && data.progress.completed_day_ids) || []);
@@ -3437,7 +3444,7 @@ if (homeEls.supportBtn) {
     e.stopPropagation();
     close();
     try { if (sb) await sb.auth.signOut(); } catch {}
-    forgetEmail(); coMember = false;
+    forgetEmail(); coMember = coCard = false;
     showStart();   // выход -> стартовый экран (Войти/Оформить); токен сессии снят signOut'ом
   });
   document.addEventListener("click", (e) => { if (!panel.hidden && !wrap.contains(e.target)) close(); });
@@ -3614,6 +3621,7 @@ const CANCEL_BTN_HTML = '<button type="button" class="sub-ghost" id="sub-cancel-
 
 function renderSubscription(sub) {
   coMember = true;
+  coCard = coPaidByCard(sub);
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   setCoSubGrace(sub.status === "grace");
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
@@ -8463,7 +8471,7 @@ async function payBackCheck(order) {
 async function payBackPaid(order, email, method) {
   const mine = normalizeEmail(await sessionEmail());
   if (mine && mine !== normalizeEmail(email)) {   // в браузере чужой вход: как в paidWithSession
-    payBackClose(); coMember = false;
+    payBackClose(); coMember = coCard = false;
     try { await sb.auth.signOut(); } catch (e) {}
     enterPaymentReturn(order);
     return;
