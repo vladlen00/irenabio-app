@@ -1557,6 +1557,7 @@ let connRetryFn = null;
 // перезагрузкой страницы (по факту - удачным входом, дальше экран не показывается).
 let connRetryUsed = false;
 function showConnection(retryFn) {
+  payBackClose();
   track("conn_screen");
   connRetryFn = typeof retryFn === "function" ? retryFn : null;
   hidePayFlowExtra();
@@ -2027,10 +2028,12 @@ async function checkPaidOnce(order) {
   if (r.state === "ok" && data.ok && data.email) return { email: data.email };
   lastUnpaidWallet = r.state === "ok" && data.wallet === true;   // отказ WayForPay через Apple Pay / Google Pay (02.12.2026)
   lastUnpaidBlocked = r.state === "ok" && data.country_blocked === true;   // отказ 1135 (03.12.2026)
+  lastUnpaidDeclined = lastUnpaidWallet || lastUnpaidBlocked || (r.state === "ok" && data.declined === true);   // банк отказал, а не «ответа ещё нет» (28.12.2026)
   return null;
 }
 var lastUnpaidWallet = false;
 var lastUnpaidBlocked = false;
+var lastUnpaidDeclined = false;
 async function payPoll() {
   if (!payWaitVisible()) { stopPayPoll(); return; }
   const r = readLavaReturn();
@@ -2071,6 +2074,7 @@ window.addEventListener("pageshow", (e) => {
     coStepClose(true);
     coGoFree();
     applyCountryPay();
+    if (sb && hasStoredSession()) watchTry();
   }
   if (readLavaReturn() && els.viewLavaCurrency && !els.viewLavaCurrency.hidden) showPayWait();
 });
@@ -2422,6 +2426,7 @@ function ymPurchase(order) {
 function showPaidDone(email, order) {
   stripPaidParams();
   ymPurchase(order);
+  markPaidSeen(order);
   // Меню встроенного браузера открывает в Safari текущий адрес: пусть это будет вход, а не
   // использованный заказ. Бут снимет метку, а при живой сессии уведёт в дом.
   try { history.replaceState(null, "", "/?login=1"); } catch (e) {}
@@ -3432,7 +3437,7 @@ if (homeEls.supportBtn) {
     e.stopPropagation();
     close();
     try { if (sb) await sb.auth.signOut(); } catch {}
-    forgetEmail();
+    forgetEmail(); coMember = false;
     showStart();   // выход -> стартовый экран (Войти/Оформить); токен сессии снят signOut'ом
   });
   document.addEventListener("click", (e) => { if (!panel.hidden && !wrap.contains(e.target)) close(); });
@@ -4093,7 +4098,7 @@ function mediaBusy() {
   return !!a && a.tagName === "IFRAME" && a.offsetParent !== null;
 }
 function payFailBlocked() {
-  if (document.hidden || mediaBusy() || document.querySelector(".sheet:not([hidden])")) return true;
+  if (document.hidden || mediaBusy() || payBackOpen() || document.querySelector(".sheet:not([hidden])")) return true;
   if ([els.viewCheckout, els.viewLavaReturn, els.viewLavaCurrency, els.viewPassword].some((v) => v && !v.hidden)) return true;
   // Только что уходила платить: ответ кассы может ещё ехать, говорить «не прошла» рано.
   return Date.now() - payTriedAt < PAY_WAIT_MS;
@@ -6554,7 +6559,10 @@ async function buyWithDeadSession() {
   scGoCheckout(buyFromTag(), buyOutside());
 }
 
+// opts.after(где): вернулась с оплаты вошедшей (28.12.2026). "home" - дом нарисован, иначе причина отказа в доступе;
+// что показать дальше, решает payBack*.
 async function routeHomeOrCheckout(opts) {
+  const after = opts && typeof opts.after === "function" ? opts.after : null;
   const paidFallback = opts && typeof opts.paidFallback === "function" ? opts.paidFallback : null;
   const again = () => routeHomeOrCheckout(opts);
   // reason от get-home: expired -> экран подписки "ЗАКОНЧИЛАСЬ" без дома (карта, дата,
@@ -6562,6 +6570,7 @@ async function routeHomeOrCheckout(opts) {
   // строки подписки нет, экрану подписки показывать нечего. paidFallback по-прежнему первый.
   const noAccess = (reason) => {
     if (reason === "expired") coMember = true;
+    if (after) return after(reason || "none");
     if (paidFallback) return paidFallback();
     // Вошла, но доступа нет, и пришла по стикеру ?free= (25.11.2026): бесплатный день публичный,
     // открываем его, как гостье. Касса и «ЗАКОНЧИЛАСЬ» - на следующих заходах, как раньше.
@@ -6609,6 +6618,7 @@ async function routeHomeOrCheckout(opts) {
     // заходе снова показывает "Оплата прошла, задайте пароль" залогиненной женщине.
     if (home.access) {
       stripPaidParams(); renderHome(home);
+      if (after) { renewIntent = false; after("home"); return; }
       if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; setCoSubGrace(true); showCheckout(); return; }
       renewIntent = false;
       const dl = takePendingDeepLink();   // прямая ссылка на раздел (#/day/..., #/relax...), в т.ч. после входа
@@ -8359,6 +8369,9 @@ if ("serviceWorker" in navigator) {
 // почту сессии с почтой заказа: другая - выходим и ведём на пароль заказа X; та же или
 // заказ не прочитался - как раньше (дом, экран пароля запасным путём).
 async function paidWithSession(order) {
+  // Заказ, с которым ушло платить ЭТО устройство: окно после оплаты. Старая ссылка, ручной доступ: как раньше.
+  const t = readPayTry();
+  if (t && t.order === order && !isGrantOrder(order)) { track("paid_return", order, true); payBackCheck(order); return; }
   let mine = "";
   try { const { data } = await sb.auth.getSession(); mine = normalizeEmail((data && data.session && data.session.user && data.session.user.email) || ""); } catch (e) {}
   const r = await sbFetch(RESOLVE_ORDER_URL, {
@@ -8374,6 +8387,164 @@ async function paidWithSession(order) {
     return;
   }
   routeHomeOrCheckout({ paidFallback: () => enterPaymentReturn(order) });
+}
+
+// ===== ПОСЛЕ ОПЛАТЫ, ЕСЛИ ОНА ВОШЛА (28.12.2026) =====
+// Три исхода: «Подписка продлена», касса «Оплата не прошла», «Оплата ещё обрабатывается». Раньше вошедшая при любом
+// исходе молча попадала на главную. Пароль не просим. Гостья идёт прежним путём (enterPaymentReturn, showPayWait).
+const PAID_SEEN_KEY = "irenabio_paid_seen";   // окно один раз на заказ
+function paidSeen(order) { try { return JSON.parse(localStorage.getItem(PAID_SEEN_KEY) || "[]").includes(order); } catch (e) { return false; } }
+function markPaidSeen(order) {
+  try {
+    const a = JSON.parse(localStorage.getItem(PAID_SEEN_KEY) || "[]");
+    if (order && !a.includes(order)) localStorage.setItem(PAID_SEEN_KEY, JSON.stringify(a.concat(order).slice(-20)));
+  } catch (e) {}
+}
+const PAY_BACK_WAITS = [0, 3000, 4000, 5000, 6000, 8000, 10000, 11000, 13000];   // минута, 9 запросов: сервер пускает 10 в минуту
+const PAY_BACK_OK_IC = '<svg class="pb-ic" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="38" fill="#3FA96B"/>' +
+  '<path d="M23 39.5l10.5 10.5L54 28.5" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const PAY_BACK_LATE_IC = '<svg class="pb-ic" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="38" fill="#6B4A85"/>' +
+  '<path d="M38 21v18l11 7" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function payBackOpen() { const el = document.getElementById("pay-back-win"); return !!el && !el.hidden; }
+function payBackClose() {
+  if (!payBackOpen()) return;
+  document.getElementById("pay-back-win").hidden = true;
+  document.body.classList.remove("pf-lock");
+}
+// kind: wait | ok | late. until - valid_until из базы, без 3 дней отсрочки, день по Варшаве, как у сервера.
+function payBackWin(kind, until) {
+  let el = document.getElementById("pay-back-win");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pay-back-win"; el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); const b = el.querySelector("button"); if (b) b.focus(); } });
+  }
+  closePayFail();
+  const d = new Date(until || NaN);
+  const day = isNaN(d.getTime()) ? "" : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Warsaw" });
+  const v = {
+    wait: ['<div class="wait-dots" aria-hidden="true"><span></span><span></span><span></span></div>', "Проверяем оплату…", "Обычно это занимает до минуты", ""],
+    ok: [PAY_BACK_OK_IC, "Подписка продлена", "Доступ открыт" + (day ? " до <b>" + escapeHtml(day) + "</b>" : "") + ". Спасибо, что ты с\u00A0нами\u00A0💜", "Продолжить"],
+    late: [PAY_BACK_LATE_IC, "Оплата ещё обрабатывается", "Второй раз платить не\u00A0нужно, доступ обновится сам", "Понятно"],
+  }[kind];
+  el.className = "pf pb is-" + kind;
+  el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pb-title" aria-describedby="pb-text" tabindex="-1">' + v[0] +
+    '<h2 id="pb-title">' + v[1] + '</h2><p class="pf-text" id="pb-text">' + v[2] + '</p>' +
+    (v[3] ? '<button type="button" class="sub-primary" id="pb-go">' + v[3] + '</button>' : "") + '</div>';
+  const b = el.querySelector("#pb-go");
+  if (b) b.addEventListener("click", payBackClose);
+  el.hidden = false;
+  document.body.classList.add("pf-lock");
+  el.querySelector(".pf-panel").focus({ preventScroll: true });
+}
+// Опрос до минуты. Отказ верим со второго раза подряд: она могла тут же заплатить другой картой, и ответ об этом ещё едет.
+async function payBackCheck(order) {
+  if (paidSeen(order)) { stripPaidParams(); clearLavaReturn(); routeHomeOrCheckout(); return; }
+  const t = readPayTry() || {};
+  hideEntryViews();   // под окном не должно быть «Вход в приложение»
+  if (siteHeader) siteHeader.hidden = true;
+  if (siteFooter) siteFooter.hidden = true;
+  payBackWin("wait");
+  let no = 0;
+  for (const ms of PAY_BACK_WAITS) {
+    if (ms) await sleep(ms);
+    const got = await checkPaidOnce(order);
+    if (got) { payBackPaid(order, got.email, t.method); return; }
+    no = lastUnpaidDeclined ? no + 1 : 0;
+    if (no > 1) {
+      payBackFail("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet, blocked: lastUnpaidBlocked }, "");
+      watchOrder(order, t.method);
+      return;
+    }
+  }
+  payBackLate(order, t.method);
+}
+async function payBackPaid(order, email, method) {
+  const mine = normalizeEmail(await sessionEmail());
+  if (mine && mine !== normalizeEmail(email)) {   // в браузере чужой вход: как в paidWithSession
+    payBackClose(); coMember = false;
+    try { await sb.auth.signOut(); } catch (e) {}
+    enterPaymentReturn(order);
+    return;
+  }
+  trackPaid(method); ymPurchase(order); clearLavaReturn();
+  payBackHome(order, 0);
+}
+function payBackHome(order, n) {
+  const pw = () => { payBackClose(); enterPaymentReturn(order); };   // вход протух: прежний путь гостьи
+  routeHomeOrCheckout({ paidFallback: pw, after: async (where) => {
+    if (where === "home") {
+      for (let i = 0; i < 3 && homeData.status === "grace"; i++) { await sleep(2000); await refreshHomeQuiet(); }
+      payBackDone(order);
+      return;
+    }
+    if (n > 2) { if (where === "no_account") pw(); else payBackLate(order); return; }
+    if (where === "no_account") await payBackAttach(order);   // вход есть, а к оплатившей не привязан
+    await sleep(2000);
+    payBackHome(order, n + 1);
+  } });
+}
+async function payBackAttach(order) {
+  const token = await getToken();
+  if (token) await sbFetch(ATTACH_IDENTITY_URL, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify({ orderReference: order }) });
+}
+function payBackDone(order) {
+  markPaidSeen(order); clearPayTry();
+  payBackWin("ok", homeData && homeData.status !== "grace" ? homeData.valid_until : null);
+}
+// Отказ: сначала дом (он стирает метку попытки, поэтому возвращаем её), потом касса «Оплата не прошла», «Назад» ведёт на дом.
+function payBackFail(method, why, extra, msg) {
+  const prev = readPayTry();
+  const mark = () => {
+    payBackClose(); stripPaidParams();
+    try { if (prev) localStorage.setItem(PAY_TRY_KEY, JSON.stringify(prev)); } catch (e) {}
+    markPayTry(method, why, extra);
+  };
+  const say = () => { if (msg && !coFailState()) showFormError(msg); };
+  routeHomeOrCheckout({ paidFallback: () => { mark(); scGoCheckout(why); say(); }, after: (where) => {
+    mark();
+    if (where === "expired") subStandalone = true;
+    checkoutBackTo = where === "home" ? "home" : where === "expired" ? "subscription" : null;
+    showCheckout(); say();
+  } });
+}
+function payBackLate(order, method) {
+  routeHomeOrCheckout({ paidFallback: () => { payBackClose(); enterPaymentReturn(order); }, after: (where) => {
+    if (where !== "home") openSubscription({ standalone: true });
+    payBackWin("late");
+    watchOrder(order, method);
+  } });
+}
+// Тихо ждём ответа кассы ещё 15 минут: вернулась руками, оплата обрабатывается или после отказа прошла другая карта.
+let watchedOrder = "";
+async function watchOrder(order, method, first) {
+  if (watchedOrder === order) return;
+  watchedOrder = order;
+  const end = Date.now() + PAY_WAIT_MS;
+  let ms = first || 10000;
+  while (Date.now() < end && watchedOrder === order) {
+    await sleep(ms);
+    ms = Math.min(60000, Math.max(6000, ms * 1.5));
+    if (paidSeen(order) || !hasStoredSession()) break;
+    if (document.hidden || coPay || mediaBusy() || document.querySelector(".sheet:not([hidden])")) continue;
+    const got = await checkPaidOnce(order);
+    if (!got || coPay) continue;
+    if (!homeData || !els.viewCheckout.hidden) { payBackPaid(order, got.email, method); break; }
+    if (normalizeEmail(got.email) !== normalizeEmail(await sessionEmail())) break;   // заказ на другую почту
+    await refreshHomeQuiet();
+    if (homeData.status === "grace") continue;
+    trackPaid(method); ymPurchase(order); clearLavaReturn();
+    payBackDone(order);
+    break;
+  }
+  if (watchedOrder === order) watchedOrder = "";
+}
+// Ушла платить с этого устройства и вернулась сама, мимо адреса возврата.
+function watchTry(t) {
+  t = t || readPayTry();
+  if (t && t.order && Date.now() - t.ts < PAY_WAIT_MS && !paidSeen(t.order)) watchOrder(t.order, t.method, 1500);
 }
 
 // ?goal=<id> с лендинга irenabio.com (24.10.2026): витрина гостьи открывается сразу на нужном.
@@ -8464,15 +8635,20 @@ if (window.__irenaResetToken) {
   else enterPaymentReturn(order);
 } else if (lavaBack === "ok" && readLavaReturn()) {
   // Lava говорит "оплачено", но вебхук мог ещё не дойти: экран ожидания опрашивает сам.
-  if (sb && hasStoredSession()) routeHomeOrCheckout({ paidFallback: () => showPayWait() });
+  if (sb && hasStoredSession()) payBackCheck(readLavaReturn().order);
   else showPayWait();
 } else if (tributeBack === "ok" && tributeOrder) {
   // Tribute возвращает с номером заказа. Вебхук приходит за секунды, но экран ожидания
   // опрашивает сам (как у Lava), поэтому опоздание вебхука не превращается в ошибку.
   track("paid_return", tributeOrder, true);
   stashLavaReturn(tributeOrder, (readLavaReturn() || {}).email || "", "tribute");
-  if (sb && hasStoredSession()) routeHomeOrCheckout({ paidFallback: () => showPayWait() });
+  if (sb && hasStoredSession()) payBackCheck(tributeOrder);
   else showPayWait();
+} else if (sb && hasStoredSession() && (tributeBack === "fail" || lavaBack === "fail" || lavaBack === "cancel")) {
+  // Отказ у вошедшей: раньше Lava молча вела на главную, а Tribute на кассу без «Назад» домой.
+  const email = (readPayTry() || {}).email || "";
+  if (tributeBack === "fail") payBackFail("tribute", "tribute_fail", { order: tributeOrder, email }, payRegion() === "rub" ? "" : TRIBUTE_FAIL_MSG);
+  else payBackFail("lava", "lava_fail", { email }, lavaBack === "fail" ? LAVA_FAIL_MSG : LAVA_CANCEL_MSG);
 } else if (tributeBack === "fail") {
   markPayTry("tribute", "tribute_fail", { order: tributeOrder, email: (readPayTry() || {}).email || "" });
   scGoCheckout();
@@ -8524,5 +8700,6 @@ if (window.__irenaResetToken) {
   else if (DEEP_LINK_START) openDeepLinkGuest(DEEP_LINK_START, showShowcase());   // #/relax и др.: как тап гостьи
   else scOpenGoal(scTakeGoal(), showShowcase());
 } else {
+  watchTry();
   routeHomeOrCheckout();                           // дом / чекаут / (stash -> экран ожидания)
 }

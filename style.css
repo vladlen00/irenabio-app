@@ -1722,6 +1722,13 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .pf-panel .sub-ghost { color: #E6DAE0; border-color: rgba(255,255,255,.22); border-radius: 99px; margin-bottom: 0; }
 .care-card.care-fail { background: #2A1C17; border-color: #B5673A; }
 .care-fail .care-t span { color: #CDB9AC; }
+/* После оплаты у вошедшей (28.12.2026): «Проверяем оплату…», «Подписка продлена», «Оплата ещё обрабатывается». */
+.pb-ic { display: block; width: 76px; height: 76px; margin: 4px auto 18px; }
+.pb .wait-dots { margin: 12px 0 20px; }
+.pb .pf-text { margin-bottom: 20px; }
+.pb .pf-text b { color: #fff; font-weight: 700; white-space: nowrap; }
+.pb.is-wait .pf-text { margin-bottom: 6px; }
+.pb .sub-primary { margin-bottom: 0; }
 @media (max-width: 359px) { .pf-when { font-size: 14.5px; } .care-fail .care-t b { font-size: 15.5px; } }
 @media (max-height: 600px) {
   .pf-panel { padding: 18px 18px 16px; }
