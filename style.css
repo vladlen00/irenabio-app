@@ -1663,8 +1663,10 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .off-ask b { display: block; font-size: 16.5px; line-height: 1.3; font-weight: 600; color: #F5ECEF; }
 .off-ask span { display: block; font-size: 13px; line-height: 1.4; color: #A99BA3; margin-top: 2px; }
 .off-panel .off-only { margin-top: 18px; }
+.care-note.sub-note { text-wrap: balance; }
 /* Низкий экран: причины не помещаются, «Отправить» держим у нижнего края, иначе её не видно без прокрутки. */
-@media (max-height: 640px) { #off-send { position: sticky; bottom: 0; box-shadow: 0 0 0 14px var(--menu-bg); } }
+@media (max-height: 640px) { #off-send { position: sticky; bottom: 0; box-shadow: 0 0 0 14px var(--menu-bg); }
+  .off-help { scroll-margin-bottom: 84px; } }
 .off-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .off-chip { min-height: 40px; padding: 9px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.18); background: none; color: #DDD1D7;
   font-family: inherit; font-size: 14px; line-height: 1.3; text-align: left; cursor: pointer; }
@@ -1693,4 +1695,4 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .care-bar i { display: block; height: 100%; border-radius: 99px; background: var(--brand-grad); }
 .care-card .care-go { margin: 14px 0 0; }
 .care-note { font-size: 12.5px; line-height: 1.5; color: #A99BA3; text-align: center; margin: 10px 0 0; }
-.sub-note { margin-bottom: 18px; text-wrap: balance; }
+.sub-note { margin-bottom: 18px; }

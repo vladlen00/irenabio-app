@@ -3858,6 +3858,7 @@ function offAfter(sub, d, cautious) {
     other.hidden = !picked.has("other"); if (k === "other" && sel) other.focus();
     help.hidden = !picked.has("broken");
     send.hidden = !picked.size; skip.hidden = !!picked.size;
+    if (sel && !help.hidden && (k === "broken" || k === "other")) help.scrollIntoView({ block: "nearest" });   // контакты не прячутся под кнопкой
   });
   skip.addEventListener("click", () => closeOffSheet());
   send.addEventListener("click", async () => {
