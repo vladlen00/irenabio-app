@@ -1132,7 +1132,7 @@ function coShortFill() {
   const short = coShort(), region = payRegion(), w = coWallet(), m = coMainMethod(), direct = coLocked() && !coStep;
   view.classList.toggle("co-short", short);
   sub.hidden = !short || region !== "";
-  sub.textContent = (coCard ? "Введи карту заново, той же или другой." : "Оплатить можно любой картой.") + (w ? " С " + w + " вводить ничего не нужно." : "");
+  sub.textContent = (coCard ? "Введи карту заново, той же или другой." : "Оплатить можно любой картой.") + (w ? " С\u00A0" + w + " вводить ничего не нужно." : "");
   // «Ты вошла как ...» - мелко в самый низ, на обычной кассе на прежнем месте.
   const who = document.getElementById("checkout-session"), at = short ? document.querySelector("#view-checkout .pay-docs") : document.getElementById("plans");
   if (who && at && at.nextElementSibling !== who) at.after(who);
