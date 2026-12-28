@@ -3993,7 +3993,7 @@ function renderCare(data, sprint, done, total) {
 }
 
 // ===================== ОКНО «ОПЛАТА НЕ ПРОШЛА» (28.12.2026) =====================
-// Показывать ли, дату, цены и «касса попробует сама» решает сервер (get-home: pay_fail). Здесь только показ.
+// Показывать ли, дату и цены решает сервер (get-home: pay_fail). Здесь только показ.
 // Раз в день, не поверх звука, видео, кассы и других окон. Закрывается только кнопкой. Потом наверху главной остаётся карточка.
 const PAY_FAIL_KEY = "irenabio_payfail_day";
 const PAY_FAIL_SRC = "okno_oplata";
@@ -4006,7 +4006,6 @@ var payTriedAt = 0;      // когда уходила платить; var: rende
 let payFailShown = "";   // запасная отметка дня: localStorage может быть закрыт
 let payFailBack = null;  // куда вернуть фокус
 const payFailOpen = () => { const el = document.getElementById("pay-fail"); return !!el && !el.hidden; };
-const payFailRetryText = (p) => p.retry === "tomorrow" ? "Завтра утром попробуем ещё раз" : p.retry === "today" ? "Сегодня попробуем ещё раз" : "";
 const payFailEndText = (p) => "Доступ закроется " + dayWords(p.access_end_on);
 async function sendPayFail(ref) {
   try {
@@ -4051,13 +4050,12 @@ function openPayFail(p) {
       if (e.shiftKey ? a !== last : a === last) { e.preventDefault(); (e.shiftKey ? (a === first ? last : first) : first).focus(); }
     });
   }
-  const retry = payFailRetryText(p), cur = (n) => escapeHtml(priceText({ amount: n, currency: p.currency })).replace(/ /g, "\u00A0");
-  const later = p.retry === "tomorrow" ? "Подожду до завтра" : p.retry === "today" ? "Подожду" : p.last_day ? "Не сейчас" : "Напомнить завтра";
+  const cur = (n) => escapeHtml(priceText({ amount: n, currency: p.currency })).replace(/ /g, "\u00A0");
+  const later = p.last_day ? "Не сейчас" : "Напомнить завтра";
   el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pf-title" aria-describedby="pf-text" tabindex="-1">' + PAY_FAIL_IC +
     '<h2 id="pf-title">Оплата не прошла</h2>' +
-    '<p class="pf-when' + (retry ? " pf-retry" : "") + '">' + escapeHtml(retry || payFailEndText(p)) + '</p>' +
-    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. ' +
-      (retry ? "Пополни карту сегодня или продли сейчас другой." : "Попробуй ещё раз, можно другой картой.") + '</p>' +
+    '<p class="pf-when">' + escapeHtml(payFailEndText(p)) + '</p>' +
+    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. Попробуй ещё раз, можно другой картой.</p>' +
     (p.new_amount ? '<p class="pf-price">Твоя цена остаётся <b>' + cur(p.amount) + ' в\u00A0месяц</b>, <span>для новых уже ' + cur(p.new_amount) + '</span></p>' : "") +
     '<button type="button" class="sub-primary" id="pf-pay">Продлить</button><button type="button" class="sub-ghost" id="pf-later">' + later + '</button></div>';
   el.querySelector("#pf-pay").addEventListener("click", () => { sendPayFail("pay"); closePayFail(); payFailPay(p); });
@@ -4086,7 +4084,7 @@ function payFailPay(p) {
 function renderPayFailCard(box, p) {
   box.hidden = payFailOpen();
   box.innerHTML = '<div class="care-card care-fail"><div class="care-head"><div class="care-t"><b>' +
-    escapeHtml(payFailRetryText(p) || payFailEndText(p)) + '</b><span>Оплата не прошла</span></div></div>' +
+    escapeHtml(payFailEndText(p)) + '</b><span>Оплата не прошла</span></div></div>' +
     '<button type="button" class="sub-primary care-go">Продлить</button></div>';
   box.querySelector(".care-go").addEventListener("click", () => payFailPay(p));
 }
