@@ -1121,7 +1121,7 @@ function coRubMethod() { return payRegion() === "" ? "tribute" : coMainMethod();
 // Гостьи и новенькие видят прежнюю кассу.
 let coMember = false;
 function coShort() { return coMember && hasStoredSession(); }
-function coWallet() { return isAppleMobile() ? "Apple Pay" : /Android/i.test(navigator.userAgent || "") ? "Google Pay" : ""; }
+function coWallet() { return isAppleMobile() ? "Apple\u00A0Pay" : /Android/i.test(navigator.userAgent || "") ? "Google\u00A0Pay" : ""; }
 function coShortFill() {
   const view = els.viewCheckout, sub = document.getElementById("co-short-sub"), sum = document.getElementById("co-sum-note"), vpn = document.getElementById("co-vpn-note");
   if (!view || !sub || !sum || !vpn) return;
