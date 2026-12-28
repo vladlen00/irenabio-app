@@ -3617,7 +3617,7 @@ function renderSubscription(sub) {
     wireResume = !!resumeWords;
     const paySum = priceText(sub.pay_price);   // та же сумма, что в карточке на главной
     html += '<button type="button" class="sub-primary" id="sub-renew">' + (wireResume ? "Включить продление" : "Продлить" + (paySum ? " за " + escapeHtml(paySum) : "")) + '</button>' +
-      (wireResume ? '<p class="care-note sub-note">' + escapeHtml(resumeWords + (price ? " спишется " + price : " подписка продлится")) + '</p>' : "") +
+      (wireResume ? '<p class="care-note sub-note">' + escapeHtml("Сейчас ничего не спишется. Следующая оплата " + resumeWords + (price ? ", " + price.replace(" ", "\u00A0") : "")) + '</p>' : "") +
       '<div class="sub-result" id="sub-resume-result" hidden></div>';
     html += rowsHtml([
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
@@ -3711,9 +3711,11 @@ async function renewOnceFromSubscription() {
 // ===================== ОКНО ОТКЛЮЧЕНИЯ И КАРТОЧКА НА ГЛАВНОЙ (27.12.2026) =====================
 // Даты и право на «Напомнить» считает сервер (web-subscription: off, get-home: end_card, remind_card). Здесь только показ.
 // Отключение срабатывает сразу, причины спрашиваем после и не обязательно.
-const OFF_REASONS = [["just_in_case", "Отключила на всякий случай"], ["not_now", "Сейчас не до этого, вернусь позже"],
+const OFF_REASONS = [["just_in_case", "На всякий случай"], ["not_now", "Сейчас не до этого"],
   ["money", "Деньги нужны на другое"], ["expensive", "Дорого"], ["not_mine", "Не нашла своего"], ["broken", "Что-то не работает"], ["other", "Другое"]];
 const dayWords = (day) => fmtDayMonth(dayIso(day));
+// День напоминания: за 3 дня до списания, как REMIND_BEFORE на сервере.
+const remindWords = (day) => { const d = new Date(dayIso(day)); d.setDate(d.getDate() - 3); return fmtDayMonth(d); };
 // Действия с деньгами и обещания: без автоповтора.
 async function carePost(url, body, timeoutMs) {
   const token = await getToken();
@@ -3805,41 +3807,49 @@ function openOffSheet(sub) {
   });
 }
 
-// «Готово, продление включено»: после «Напомнить» и после «Включить обратно». Без d.remind_on - напоминания нет.
+// «Готово, продление включено»: после «Напомнить» и после «Включить и напомнить». Без d.remind_on - напоминания нет.
+// remind_failed: напомнить обещали, а запомнить не вышло. Говорим прямо, чтобы она на письмо не рассчитывала.
 function offDone(d) {
   const body = offSheet(() => { if (!document.getElementById("view-subscription").hidden) openSubscription(); });
   body.innerHTML = '<b class="off-title" id="off-title">Готово, продление включено</b><p class="off-text">' +
     (d.remind_on ? "Напомним <b>" + escapeHtml(dayWords(d.remind_on)) + "</b> " + (d.email ? "здесь и письмом." : "здесь, на главной.")
       : d.charge_on ? "Следующая оплата <b>" + escapeHtml(dayWords(d.charge_on)) + "</b>." : "") +
+    (d.remind_failed ? " Напоминание не сохранилось. Отключить продление можно здесь в любой день." : "") +
     '</p><button type="button" class="sub-primary off-last" id="off-ok">Хорошо</button>';
   document.getElementById("off-ok").addEventListener("click", () => closeOffSheet());
 }
 
-// Вторая шторка: продление уже выключено. d - ответ renewal-care «off»; пустой (сеть) - дату считаем сами, лишнего не обещаем.
+// Вторая шторка: продление уже отключено. d - ответ renewal-care «off»; пустой (сеть) - дату считаем сами, лишнего не обещаем.
+// cautious: касса отключение не подтвердила. Тогда без галочки и без «Списаний больше не будет».
+const OFF_OK_IC = '<div class="off-ok-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.7 3.7 7.3-8"/></svg></div>';
 function offAfter(sub, d, cautious) {
   const picked = new Set(), end = d.access_end_on ? dayWords(d.access_end_on) : fmtDayMonth(accessEndIso(sub));
   let sent = "";
-  const save = () => {   // уходит и по «Готово», и если закрыла окно мимо кнопки
-    if (!picked.size) return Promise.resolve();
+  const save = async () => {   // уходит и по «Отправить», и если закрыла окно мимо кнопки. false - не дошло
+    if (!picked.size) return true;
     const inp = document.getElementById("off-other");
     const b = { action: "reasons", reasons: [...picked], other: picked.has("other") && inp ? inp.value : "" }, key = JSON.stringify(b);
-    if (key === sent) return Promise.resolve();
+    if (key === sent) return true;
     sent = key;
-    return carePost(RENEWAL_CARE_URL, b).catch(() => {});
+    const r = await carePost(RENEWAL_CARE_URL, b).catch(() => null);
+    if (r && r.state === "ok" && r.data.ok) return true;
+    sent = "";
+    return false;
   };
   const back = () => { if (!document.getElementById("view-subscription").hidden) openSubscription(); };
   const body = offSheet(() => { save(); back(); });
-  body.innerHTML = '<b class="off-title" id="off-title">Продление выключено</b>' +
-    '<p class="off-text">Доступ остаётся' + (end ? " до <b>" + escapeHtml(end) + "</b>" : "") + ', всё, что ты прошла, сохранится. ' +
-      (cautious ? "Если увидишь новое списание, напиши в поддержку, вернём. " : "") + 'Почему отключила? Можно выбрать несколько.</p>' +
-    '<div class="off-chips">' + OFF_REASONS.map((r) => '<button type="button" class="off-chip" aria-pressed="false" data-r="' + r[0] + '">' + r[1] + '</button>').join("") + '</div>' +
+  body.innerHTML = (cautious ? "" : OFF_OK_IC) + '<b class="off-title" id="off-title">Продление отключено</b>' +
+    '<p class="off-text">' + (cautious ? "" : "Списаний больше не будет. ") + 'Доступ открыт' + (end ? " до <b>" + escapeHtml(end) + "</b>" : "") +
+      ', всё, что ты прошла, сохранится.' + (cautious ? " Если увидишь новое списание, напиши в поддержку, вернём." : "") + '</p>' +
+    '<div class="off-ask"><b id="off-ask">Почему отключила?</b><span>Можно выбрать несколько</span></div>' +
+    '<div class="off-chips" role="group" aria-labelledby="off-ask">' + OFF_REASONS.map((r) => '<button type="button" class="off-chip" aria-pressed="false" data-r="' + r[0] + '">' + r[1] + '</button>').join("") + '</div>' +
     '<input type="text" class="off-other" id="off-other" maxlength="200" placeholder="Напиши, если хочешь" aria-label="Другая причина" hidden>' +
     '<p class="off-help" id="off-help" hidden>Расскажи, что не работает, мы поможем: ' + supportContactsHtml() + '</p>' +
-    '<button type="button" class="sub-primary" id="off-back" hidden>' + (d.resume && d.resume.can_remind ? "Включить обратно с напоминанием" : "Включить продление обратно") + '</button>' +
     (d.kept && d.kept.until_on ? '<p class="off-kept">Если вернёшься до <b>' + escapeHtml(dayWords(d.kept.until_on)) + '</b>, твоя цена сохранится: ' + escapeHtml(priceText(d.kept)) + ' в месяц</p>' : "") +
-    '<button type="button" class="sub-quiet off-last" id="off-skip">Пропустить</button>' + offErrHtml;
+    '<button type="button" class="sub-quiet off-last" id="off-skip">Пропустить</button>' +
+    '<button type="button" class="sub-primary off-last" id="off-send" hidden>Отправить</button>' + offErrHtml;
   const other = document.getElementById("off-other"), help = document.getElementById("off-help");
-  const on = document.getElementById("off-back"), skip = document.getElementById("off-skip");
+  const send = document.getElementById("off-send"), skip = document.getElementById("off-skip");
   body.querySelector(".off-chips").addEventListener("click", (e) => {
     const c = e.target.closest(".off-chip"); if (!c || offSheetBusy) return;
     const k = c.dataset.r, sel = !picked.has(k);
@@ -3847,26 +3857,50 @@ function offAfter(sub, d, cautious) {
     c.setAttribute("aria-pressed", String(sel));
     other.hidden = !picked.has("other"); if (k === "other" && sel) other.focus();
     help.hidden = !picked.has("broken");
-    on.hidden = !(d.resume && picked.has("just_in_case"));
-    skip.textContent = picked.size ? "Готово" : "Пропустить";
+    send.hidden = !picked.size; skip.hidden = !!picked.size;
   });
   skip.addEventListener("click", () => closeOffSheet());
+  send.addEventListener("click", async () => {
+    offSheetBusy = true; send.disabled = other.disabled = true; send.textContent = "Отправляем…";
+    const ok = await save();
+    offSheetBusy = false;
+    if (!ok) {
+      send.disabled = other.disabled = false; send.textContent = "Отправить";
+      offErr("Ответ не отправился. Продление отключено, это уже сработало. Попробуй ещё раз или просто закрой окно.");
+      return;
+    }
+    offThanks(d, picked.has("just_in_case"), back);
+  });
+}
+
+// Третий шаг: причины записаны. Включить обратно предлагаем только при «На всякий случай» и если это без оплаты (d.resume).
+function offThanks(d, justInCase, back) {
+  const body = offSheet(back), offer = justInCase && d.resume, remind = offer && d.resume.can_remind;   // причины уже ушли, при закрытии не шлём
+  const label = remind ? "Включить и напомнить" : "Включить продление";
+  body.innerHTML = '<b class="off-title" id="off-title">Спасибо, записали 💜</b>' + (offer
+    ? '<p class="off-text">' + (remind
+        ? "Если боишься забыть о списании, можем включить продление обратно и напомнить <b>" + escapeHtml(remindWords(d.resume.charge_on)) + "</b>, за 3 дня до оплаты. Отключить можно будет и тогда."
+        : "Если передумаешь, можно включить продление обратно. Сейчас ничего не спишется, следующая оплата <b>" + escapeHtml(dayWords(d.resume.charge_on)) + "</b>. Отключить можно в любой день.") + '</p>' +
+      '<button type="button" class="sub-primary" id="off-back">' + label + '</button>' +
+      '<button type="button" class="sub-ghost off-last" id="off-stay">Оставить отключённым</button>' + offErrHtml
+    : '<button type="button" class="sub-ghost off-last off-only" id="off-stay">Закрыть</button>');
+  const on = document.getElementById("off-back"), stay = document.getElementById("off-stay");
+  stay.addEventListener("click", () => closeOffSheet());
+  if (!on) return;
   on.addEventListener("click", async () => {
-    const label = on.textContent;
-    offSheetBusy = true; on.disabled = skip.disabled = true; on.textContent = "Включаем…";
-    await save();
+    offSheetBusy = true; on.disabled = stay.disabled = true; on.textContent = "Включаем…";
     const r = await carePost(RESUME_SUB_URL, null, 35000);
     if (r.state === "ok" && r.data.ok) {
-      const m = d.resume.can_remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
+      const m = remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
       offSheetBusy = false;
-      offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on });
+      offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on, remind_failed: !!remind });
       refreshHomeQuiet();
       return;
     }
-    offSheetBusy = false; on.disabled = skip.disabled = false; on.textContent = label;
+    offSheetBusy = false; on.disabled = stay.disabled = false; on.textContent = label;
     if (r.data.result === "need_checkout") { offSheetClose = null; closeOffSheet(); goPay("subscription", d.kept); return; }
     offErr(r.state === "unreachable" ? "Нет ответа от сервера. Обнови экран: там видно, включилось ли продление."
-      : "Не получилось включить, продление пока выключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".");
+      : "Не получилось включить, продление пока отключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".");
   });
 }
 

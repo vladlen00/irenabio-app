@@ -1655,6 +1655,14 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .off-panel .off-last { margin-bottom: 0; }
 .off-panel .sub-ghost { color: #E6DAE0; border-color: rgba(255,255,255,.22); }
 .off-panel button:disabled { opacity: .6; cursor: default; }
+/* Продление уже отключено: галочка сверху, вопрос о причинах отдельно, под чертой (28.12.2026). */
+.off-ok-ic { width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 14px;
+  background: rgba(127,203,155,.26); color: var(--success); }
+.off-ok-ic svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.off-ask { border-top: 1px solid rgba(255,255,255,.12); padding-top: 18px; margin-bottom: 14px; }
+.off-ask b { display: block; font-size: 16.5px; line-height: 1.3; font-weight: 600; color: #F5ECEF; }
+.off-ask span { display: block; font-size: 13px; line-height: 1.4; color: #A99BA3; margin-top: 2px; }
+.off-panel .off-only { margin-top: 18px; }
 .off-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .off-chip { min-height: 40px; padding: 9px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.18); background: none; color: #DDD1D7;
   font-family: inherit; font-size: 14px; line-height: 1.3; text-align: left; cursor: pointer; }
