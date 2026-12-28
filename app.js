@@ -3732,6 +3732,17 @@ async function refreshHomeQuiet() {
   homeData = r.data;
   if (els.viewHome && !els.viewHome.hidden) { const y = window.scrollY; renderHome(homeData); window.scrollTo(0, y); }
 }
+// То же для экрана «Подписка» под окном: прокрутку и окно не трогаем, без «Загружаем». Не ответил сервер - остаётся как
+// было, экран перечитается при закрытии окна.
+async function refreshSubQuiet() {
+  const view = document.getElementById("view-subscription"), content = document.getElementById("sub-content");
+  if (!view || view.hidden || !content || content.hidden) return;
+  const r = await carePost(WEB_SUB_URL);
+  if (r.state !== "ok" || !r.data.ok || !r.data.subscription || view.hidden || content.hidden) return;
+  const y = window.scrollY;
+  renderSubscription(r.data.subscription);
+  window.scrollTo(0, y);
+}
 function goPay(backTo, kept) {
   if (kept) setKeptPrice(kept);
   hideContentViews(); checkoutBackTo = backTo; showCheckout();
@@ -3797,6 +3808,7 @@ function openOffSheet(sub) {
       const c = await carePost(RENEWAL_CARE_URL, { action: "off" });
       busy(false);
       offAfter(sub, c.state === "ok" && c.data.ok ? c.data : {}, r.data.verified === false);
+      if (r.data.verified !== false) refreshSubQuiet();
       refreshHomeQuiet();
       return;
     }
@@ -3895,6 +3907,7 @@ function offThanks(d, justInCase, back) {
       const m = remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
       offSheetBusy = false;
       offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on, remind_failed: !!remind });
+      refreshSubQuiet();
       refreshHomeQuiet();
       return;
     }
