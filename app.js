@@ -3672,7 +3672,7 @@ function renderSubscription(sub) {
             (sub.grace_reason === "no_callback"
               ? "Продление подписки не прошло"
               : "Банк отклонил списание" + (failedWords ? " " + failedWords : "")) +
-            '. Обычно помогает повторить оплату - деньги спишутся один раз.</p>';
+            (sub.need_card ? '.</p>' : '. Обычно помогает повторить оплату - деньги спишутся один раз.</p>');
     if (nextTryText(sub)) html += '<p class="mnote">' + escapeHtml(nextTryText(sub)) + '</p>';
     html += '<button type="button" class="sub-primary" id="sub-renew">' +
             (price ? "Оплатить " + escapeHtml(price) : "Оплатить") + '</button>';
