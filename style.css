@@ -1714,6 +1714,7 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .pf-panel h2 { font-family: inherit; font-size: 23px; line-height: 1.25; font-weight: 700; color: #fff; margin: 0 0 6px; }
 .pf-when { font-size: 16px; line-height: 1.35; font-weight: 600; color: #FF7378; margin: 0 0 14px; }
 .pf-text { font-size: 15px; line-height: 1.5; color: #C9BCC4; margin: 0 0 18px; text-wrap: balance; }
+.pf-next { font-size: 14.5px; line-height: 1.45; color: #C9BCC4; margin: -6px 0 18px; text-wrap: balance; }
 .pf-price { font-size: 14.5px; line-height: 1.45; color: #DDD1E6; background: rgba(142,91,208,.18); border-radius: 14px; padding: 12px 14px; margin: 0 0 18px; }
 .pf-price b { color: #fff; font-weight: 700; }
 .pf-price span { white-space: nowrap; }
@@ -1734,5 +1735,5 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
   .pf-panel { padding: 18px 18px 16px; }
   .pf-ic { width: 72px; height: 57px; margin-bottom: 10px; }
   .pf-when { margin-bottom: 10px; }
-  .pf-text, .pf-price { margin-bottom: 12px; }
+  .pf-text, .pf-price, .pf-next { margin-bottom: 12px; }
 }

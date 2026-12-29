@@ -3673,6 +3673,7 @@ function renderSubscription(sub) {
               ? "Продление подписки не прошло"
               : "Банк отклонил списание" + (failedWords ? " " + failedWords : "")) +
             '. Обычно помогает повторить оплату - деньги спишутся один раз.</p>';
+    if (nextTryText(sub)) html += '<p class="mnote">' + escapeHtml(nextTryText(sub)) + '</p>';
     html += '<button type="button" class="sub-primary" id="sub-renew">' +
             (price ? "Оплатить " + escapeHtml(price) : "Оплатить") + '</button>';
     html += rowsHtml([
@@ -4090,6 +4091,9 @@ var payTriedAt = 0;      // когда уходила платить; var: rende
 let payFailShown = "";   // запасная отметка дня: localStorage может быть закрыт
 let payFailBack = null;  // куда вернуть фокус
 const payFailOpen = () => { const el = document.getElementById("pay-fail"); return !!el && !el.hidden; };
+// Дата следующей попытки (29.12.2026): сервер отдаёт её, только когда попытка назначена. need_card - банк не берёт саму карту.
+const nextTryText = (x) => x.next_try_on ? "Попробуем списать ещё раз " + dayWords(x.next_try_on) + "."
+  : x.need_card ? "Банк не принимает эту карту, сами списывать больше не будем. Оплати другой." : "";
 const payFailEndText = (p) => "Доступ закроется " + dayWords(p.access_end_on);
 async function sendPayFail(ref) {
   try {
@@ -4139,7 +4143,8 @@ function openPayFail(p) {
   el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pf-title" aria-describedby="pf-text" tabindex="-1">' + PAY_FAIL_IC +
     '<h2 id="pf-title">Оплата не прошла</h2>' +
     '<p class="pf-when">' + escapeHtml(payFailEndText(p)) + '</p>' +
-    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. Попробуй ещё раз, можно другой картой.</p>' +
+    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. ' + (p.need_card ? "" : "Попробуй ещё раз, можно другой картой.") + '</p>' +
+    (nextTryText(p) ? '<p class="pf-next">' + escapeHtml(nextTryText(p)) + '</p>' : "") +
     (p.new_amount ? '<p class="pf-price">Твоя цена остаётся <b>' + cur(p.amount) + ' в\u00A0месяц</b>, <span>для новых уже ' + cur(p.new_amount) + '</span></p>' : "") +
     '<button type="button" class="sub-primary" id="pf-pay">Продлить</button><button type="button" class="sub-ghost" id="pf-later">' + later + '</button></div>';
   el.querySelector("#pf-pay").addEventListener("click", () => { sendPayFail("pay"); closePayFail(); payFailPay(p); });
@@ -4168,7 +4173,7 @@ function payFailPay(p) {
 function renderPayFailCard(box, p) {
   box.hidden = payFailOpen();
   box.innerHTML = '<div class="care-card care-fail"><div class="care-head"><div class="care-t"><b>' +
-    escapeHtml(payFailEndText(p)) + '</b><span>Оплата не прошла</span></div></div>' +
+    escapeHtml(payFailEndText(p)) + '</b><span>' + escapeHtml(p.next_try_on ? "Оплата не прошла, попробуем ещё раз " + dayWords(p.next_try_on) : p.need_card ? "Оплата не прошла, нужна другая карта" : "Оплата не прошла") + '</span></div></div>' +
     '<button type="button" class="sub-primary care-go">Продлить</button></div>';
   box.querySelector(".care-go").addEventListener("click", () => payFailPay(p));
 }
