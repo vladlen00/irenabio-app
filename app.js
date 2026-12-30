@@ -281,6 +281,8 @@ function coFailState() {
   if (t.method === "wfp" && !t.blocked && (t.why === "wfp_unpaid" || t.why === "left")) {
     return { t, next: "wfp", both, retry: true };
   }
+  // Страница оплаты не открылась, ответа не было (30.12.2026): до оплаты она не дошла, первой снова WayForPay.
+  if (t.method === "wfp" && t.why === "no_page") return { t, next: "wfp", both, retry: true, noPage: true };
   const next = t.method === "wfp" ? "tribute" : t.method === "tribute" ? "wfp"
     : (failed.has("wfp") && !failed.has("tribute") ? "tribute" : "wfp");
   return { t, next, both };
@@ -1063,6 +1065,18 @@ function coGoBusy(text) { const b = coPay ? coPayBtn : document.getElementById("
 // через 8 с под кнопкой строка, что надо подождать.
 const WFP_ORDER_TIMEOUT_MS = 30000, CO_SLOW_MS = 8000;
 let coWait = false, coSlowTm = null;
+// Номер попытки: пока ответа с ссылкой не было, повторное нажатие шлёт тот же номер, и сервер открывает уже созданный заказ.
+const CO_TRY_KEY = "irenabio_co_try";
+let coTryMem = null;
+function coTryId(email) {
+  let t = coTryMem;
+  try { t = JSON.parse(sessionStorage.getItem(CO_TRY_KEY) || "null") || t; } catch (e) {}
+  if (!t || t.email !== email) t = { email, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") };
+  coTryMem = t;
+  try { sessionStorage.setItem(CO_TRY_KEY, JSON.stringify(t)); } catch (e) {}
+  return t.id;
+}
+function coTryDone() { coTryMem = null; try { sessionStorage.removeItem(CO_TRY_KEY); } catch (e) {} }
 function coWaitOn() {
   coWait = true;
   coPayBtns().forEach((x) => { x.disabled = true; });
@@ -1669,10 +1683,15 @@ async function goCheckoutSubmit() {
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_CHECKOUT_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), ...orderMark() }),
+    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), try_id: coTryId(email), ...orderMark() }),
   }, { timeoutMs: WFP_ORDER_TIMEOUT_MS });
   coWaitOff();
   const data = r.data || {};
+  if (r.state !== "unreachable") coTryDone();
+  // Первый счёт она уже оплатила по письму кассы: второй раз платить не даём, открываем как возврат с оплаты.
+  if (data.error === "already_paid" && data.orderReference) {
+    window.location.href = location.pathname + "?paid=1&order=" + encodeURIComponent(data.orderReference); return;
+  }
   if (els.viewCheckout.hidden) { coGoFree(); return; }   // ушла с кассы, пока ждали: на оплату не уводим
   if (r.state === "ok" && data.ok && data.invoiceUrl) {
     markPayTry("wfp", "left", { order: data.orderReference || "", email });
@@ -1684,8 +1703,9 @@ async function goCheckoutSubmit() {
   // Ошибка почты - не неудача способа оплаты: её исправляют в поле, кнопки не меняем.
   const emailIssue = data.error === "invalid_email_domain" || (r.status === 400 && data.error !== "payment_init_failed") || data.error === "invalid_email";
   // Не открылась оплата: назад к кнопкам, первой там может стать другой способ. Ошибка почты и 429 - остаёмся на шаге.
-  if (!emailIssue && r.status !== 429) { markPayTry("wfp", "pay_error", { email }); coStepBack(); }
-  if (r.state === "unreachable") showFormError(coNetMsg(r));
+  if (!emailIssue && r.status !== 429) { markPayTry("wfp", r.state === "unreachable" ? "no_page" : "pay_error", { email }); coStepBack(); }
+  // Вне рублёвых поясов и Минска всё сказано в заголовке «Страница оплаты не открылась».
+  if (r.state === "unreachable") { if (payRegion() !== "") showFormError(coNetMsg(r)); }
   else if (r.status === 429) showFormError(CO_RATE_MSG);
   // Домен не принимает почту (проверка MX на сервере) - это почти всегда опечатка в домене.
   else if (data.error === "invalid_email_domain") showEmailError("Проверь адрес: домен не принимает почту. Опечатка?");
@@ -1743,7 +1763,8 @@ const EU_TRIBUTE_LABEL = "Оплатить картой через другой 
 // Гостья и обычная покупательница видят обычное «Открой доступ к приложению» (16.12.2026).
 let coSubGrace = false;
 function coTitleText(fail) {
-  return fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
+  const f = fail && coFailState();
+  return f && (f.noPage || f.t.why === "pay_error") ? "Страница оплаты не открылась" : fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
 }
 function setCoSubGrace(on) {
   coSubGrace = !!on;
@@ -1772,6 +1793,7 @@ function applyCountryPay() {
   }
   const sub = document.getElementById("co-fail-sub");
   if (sub) sub.textContent = rubFail ? "Попробуй ещё раз картой"
+    : fail && fail.noPage ? "Попробуй ещё раз"
     : euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
   if (fail && !wasFail) showFormError("");   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
