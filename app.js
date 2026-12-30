@@ -1052,14 +1052,36 @@ function coStepClose(keepHistory) {
 }
 // К кнопкам: ссылка «Назад к выбору оплаты», «назад» браузера, новая цена, оплата не открылась.
 function coStepBack(fromPop) {
+  if (coWait && !fromPop) return;   // ждём кассу: к другому способу нельзя, вышло бы два заказа
   coStepClose(fromPop); clearErrors();
   if (coFailState()) { window.scrollTo(0, 0); return; }
   if (coLocked()) return;   // шага не было, она и так у кнопок
   const p = document.getElementById("plans"); if (p) p.scrollIntoView({ block: "center" });
 }
 function coGoBusy(text) { const b = coPay ? coPayBtn : document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
+// Ждём ссылку на оплату от WayForPay (30.12.2026): касса бывает отвечает дольше 8 с. Все кнопки оплаты заняты до ответа,
+// через 8 с под кнопкой строка, что надо подождать.
+const WFP_ORDER_TIMEOUT_MS = 30000, CO_SLOW_MS = 8000;
+let coWait = false, coSlowTm = null;
+function coWaitOn() {
+  coWait = true;
+  coPayBtns().forEach((x) => { x.disabled = true; });
+  coSlowTm = setTimeout(() => {
+    const b = coPay ? coPayBtn : document.getElementById("btn-go");
+    if (!b) return;
+    const p = document.createElement("p");
+    p.id = "co-slow"; p.className = "pay-hint"; p.setAttribute("role", "status");
+    p.textContent = "Касса отвечает дольше обычного, подожди немного";
+    b.after(p);
+  }, CO_SLOW_MS);
+}
+function coWaitOff() {
+  coWait = false; clearTimeout(coSlowTm);
+  const p = document.getElementById("co-slow"); if (p) p.remove();
+}
 function coGoFree() {
-  if (coPay) {
+  if (coWait) return;
+  if (coPay || coPayBtns().some((x) => x.disabled)) {
     coPay = ""; coPayBtn = null;
     coPayBtns().forEach((x) => { x.disabled = false; x.textContent = x.dataset.label; });
   }
@@ -1085,7 +1107,7 @@ function coStepGo(via) {
 let coPay = "", coPayBtn = null, coLeft = false;
 const coPayBtns = () => ["btn-pay", "btn-pay-rub", "to-lava-currency"].map((id) => document.getElementById(id)).filter((b) => b && b.dataset.label);
 async function coPress(m, via) {
-  if (coPay) return;
+  if (coPay || coWait) return;
   if (!sb || !hasStoredSession()) { coStepOpen(m, false, via); return; }
   coLeft = false; coPay = m;
   coPayBtn = m === "lava_other" ? null : document.getElementById(m === "wfp" ? "btn-pay" : m === "tribute" && !via ? "to-lava-currency" : "btn-pay-rub");
@@ -1643,12 +1665,15 @@ async function goCheckoutSubmit() {
   track("pay_click", coD("wfp"));
   clearLavaReturn();   // WFP не использует stash; чистим, чтобы бут на возврате не ушёл в заглушку
   coGoBusy("Открываем оплату...");
+  coWaitOn();
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_CHECKOUT_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), ...orderMark() }),
-  });
+  }, { timeoutMs: WFP_ORDER_TIMEOUT_MS });
+  coWaitOff();
   const data = r.data || {};
+  if (els.viewCheckout.hidden) { coGoFree(); return; }   // ушла с кассы, пока ждали: на оплату не уводим
   if (r.state === "ok" && data.ok && data.invoiceUrl) {
     markPayTry("wfp", "left", { order: data.orderReference || "", email });
     payLeave("wfp"); window.location.href = data.invoiceUrl; return;
