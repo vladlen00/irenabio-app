@@ -281,6 +281,8 @@ function coFailState() {
   if (t.method === "wfp" && !t.blocked && (t.why === "wfp_unpaid" || t.why === "left")) {
     return { t, next: "wfp", both, retry: true };
   }
+  // Страница оплаты не открылась, ответа не было (30.12.2026): до оплаты она не дошла, первой снова WayForPay.
+  if (t.method === "wfp" && t.why === "no_page") return { t, next: "wfp", both, retry: true, noPage: true };
   const next = t.method === "wfp" ? "tribute" : t.method === "tribute" ? "wfp"
     : (failed.has("wfp") && !failed.has("tribute") ? "tribute" : "wfp");
   return { t, next, both };
@@ -318,6 +320,7 @@ const OFFER_IN_URL = (function () { try { return !!new URLSearchParams(location.
 // один раз, d = "<способ>:<как>" (ok | fail | cancel - по адресу возврата, site - WayForPay без исхода, back - кнопкой «назад»).
 const PAY_OUT_KEY = "irenabio_pay_out";
 function payLeave(method, d) {
+  coLeft = true;
   track("pay_redirect", d || method);
   try { sessionStorage.setItem(PAY_OUT_KEY, method); } catch (e) {}
 }
@@ -328,7 +331,7 @@ function payReturned(method, how) {
 }
 // Оплата подтверждена сервером (17.12.2026), d = способ. Только по метке попытки с ЭТОГО устройства: старая ссылка
 // возврата и ссылки ручного доступа не считаются. Номер заказа и почту не шлём.
-function trackPaid() { const t = readPayTry(); if (t) track("paid_ok", t.method, true); }
+function trackPaid(method) { const m = method || (readPayTry() || {}).method; if (m) track("paid_ok", m, true); }
 const trackOnce = new Set();
 function funnelSid() {
   const day = new Date().toISOString().slice(0, 10);
@@ -411,10 +414,19 @@ function funnelInternal() {
 }
 // Метка источника и номер устройства для заказа (17.12.2026): по ним сводка считает оплаты из базы.
 // Почты и имени здесь нет. Наши устройства (?internal=1) метку не шлют. Любой сбой = пусто, оплату не держим.
+// Касса открыта из окна «Оплата не прошла» или его карточки (28.12.2026): заказ получает src=okno_oplata, воронка - прежний
+// источник. Живёт час в этой вкладке, чтобы пережить уход на страницу кассы. «Назад» с кассы и другой вход в неё снимают.
+const ORDER_SRC_KEY = "irenabio_order_src";
+function setOrderSrc(src) {
+  try { if (src) sessionStorage.setItem(ORDER_SRC_KEY, JSON.stringify({ src, t: Date.now() })); else sessionStorage.removeItem(ORDER_SRC_KEY); } catch (e) {}
+}
+function orderSrc() {
+  try { const j = JSON.parse(sessionStorage.getItem(ORDER_SRC_KEY) || "null"); return j && Date.now() - j.t < 3600000 ? j.src : ""; } catch (e) { return ""; }
+}
 function orderMark() {
   try {
     if (funnelInternal()) return {};
-    const src = funnelSrc(), did = funnelDevice().did;
+    const src = orderSrc() || funnelSrc(), did = funnelDevice().did;
     return Object.assign({}, src ? { src } : {}, did ? { did } : {});
   } catch (e) { return {}; }
 }
@@ -904,7 +916,8 @@ function checkoutFillPrograms() {
 function payBtnLabel() {
   const f = coFailState();
   if (f && f.retry) return "Попробовать ещё раз";   // Европа после отказа WayForPay (03.12.2026)
-  return "Оплатить картой";
+  const w = coShort() ? coWallet() : "";
+  return "Оплатить картой" + (w ? " или " + w : "");
 }
 // Цена на кассе ТОЛЬКО с сервера (get-public, priceNow), руками не пишется (24.11.2026):
 //   карточка тарифа «11 €/мес» - пока ответа нет, место под цену пустое (is-empty, 26.11.2026):
@@ -924,6 +937,7 @@ function checkoutFillPrice() {
   coFillRub();
   coBarPaint();
   coStepFill();   // цена могла приехать, когда шаг почты уже открыт
+  coShortFill();
   const btn = els.btnPay;
   if (btn) {
     btn.dataset.label = payBtnLabel();
@@ -1004,8 +1018,11 @@ function coStepFill() {
   const k = document.getElementById("co-step-kept");
   if (k) { k.textContent = keptPriceOv ? "Твоя цена сохраняется: " + priceLive().replace(" ", "\u00A0") + "\u00A0/мес" : ""; k.hidden = !keptPriceOv; }
 }
+// Вошедшая платит без шага почты (28.12.2026): в счётчик уходит "<способ>:direct", строка «Шаг почты» таких не считает.
+const coLocked = () => !!els.email && els.email.readOnly && emailValid(normalizeEmail(els.email.value));
+const coD = (m) => m + (coLocked() ? ":direct" : "");
 // via: "main" | "bar" - основная или нижняя кнопка (для счётчика), у других способов пусто.
-const coVia = (m, via) => coStepName(m) + (via ? ":" + via : "");
+const coVia = (m, via) => coD(coStepName(m)) + (via ? ":" + via : "");
 function coStepOpen(m, quiet, via) {
   const box = document.getElementById("co-step"), view = els.viewCheckout;
   if (!box || !view) return;
@@ -1037,12 +1054,51 @@ function coStepClose(keepHistory) {
 }
 // К кнопкам: ссылка «Назад к выбору оплаты», «назад» браузера, новая цена, оплата не открылась.
 function coStepBack(fromPop) {
+  if (coWait && !fromPop) return;   // ждём кассу: к другому способу нельзя, вышло бы два заказа
   coStepClose(fromPop); clearErrors();
   if (coFailState()) { window.scrollTo(0, 0); return; }
+  if (coLocked()) return;   // шага не было, она и так у кнопок
   const p = document.getElementById("plans"); if (p) p.scrollIntoView({ block: "center" });
 }
-function coGoBusy(text) { const b = document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
+function coGoBusy(text) { const b = coPay ? coPayBtn : document.getElementById("btn-go"); if (b) { b.disabled = true; b.textContent = text; } }
+// Ждём ссылку на оплату от WayForPay (30.12.2026): касса бывает отвечает дольше 8 с. Все кнопки оплаты заняты до ответа,
+// через 8 с под кнопкой строка, что надо подождать.
+const WFP_ORDER_TIMEOUT_MS = 30000, CO_SLOW_MS = 8000;
+let coWait = false, coSlowTm = null;
+// Номер попытки: пока ответа с ссылкой не было, повторное нажатие шлёт тот же номер, и сервер открывает уже созданный заказ.
+const CO_TRY_KEY = "irenabio_co_try";
+let coTryMem = null;
+function coTryId(email) {
+  let t = coTryMem;
+  try { t = JSON.parse(sessionStorage.getItem(CO_TRY_KEY) || "null") || t; } catch (e) {}
+  if (!t || t.email !== email) t = { email, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") };
+  coTryMem = t;
+  try { sessionStorage.setItem(CO_TRY_KEY, JSON.stringify(t)); } catch (e) {}
+  return t.id;
+}
+function coTryDone() { coTryMem = null; try { sessionStorage.removeItem(CO_TRY_KEY); } catch (e) {} }
+function coWaitOn() {
+  coWait = true;
+  coPayBtns().forEach((x) => { x.disabled = true; });
+  coSlowTm = setTimeout(() => {
+    const b = coPay ? coPayBtn : document.getElementById("btn-go");
+    if (!b) return;
+    const p = document.createElement("p");
+    p.id = "co-slow"; p.className = "pay-hint"; p.setAttribute("role", "status");
+    p.textContent = "Касса отвечает дольше обычного, подожди немного";
+    b.after(p);
+  }, CO_SLOW_MS);
+}
+function coWaitOff() {
+  coWait = false; clearTimeout(coSlowTm);
+  const p = document.getElementById("co-slow"); if (p) p.remove();
+}
 function coGoFree() {
+  if (coWait) return;
+  if (coPay || coPayBtns().some((x) => x.disabled)) {
+    coPay = ""; coPayBtn = null;
+    coPayBtns().forEach((x) => { x.disabled = false; x.textContent = x.dataset.label; });
+  }
   const b = document.getElementById("btn-go");
   if (!b) return;
   b.disabled = false; b.textContent = b.dataset.label;
@@ -1060,14 +1116,69 @@ function coStepGo(via) {
   ({ wfp: goCheckoutSubmit, tribute: goTribute, lava: goLavaEuro, lava_other: goLavaCurrency })[coStep]();
 }
 
-// Основная кнопка кассы: "" - WayForPay, "rub" - Tribute, "by" - Lava EUR (после неудачи Lava - Tribute).
+// ОПЛАТА БЕЗ ШАГА ПОЧТЫ (28.12.2026). Вошедшая: почта из сессии, заказ создаём сразу. Гостья: прежний шаг почты.
+// coPay - способ, пока ждём заказ: второе нажатие любой кнопки оплаты дало бы второй заказ.
+let coPay = "", coPayBtn = null, coLeft = false;
+const coPayBtns = () => ["btn-pay", "btn-pay-rub", "to-lava-currency"].map((id) => document.getElementById(id)).filter((b) => b && b.dataset.label);
+async function coPress(m, via) {
+  if (coPay || coWait) return;
+  if (!sb || !hasStoredSession()) { coStepOpen(m, false, via); return; }
+  coLeft = false; coPay = m;
+  coPayBtn = m === "lava_other" ? null : document.getElementById(m === "wfp" ? "btn-pay" : m === "tribute" && !via ? "to-lava-currency" : "btn-pay-rub");
+  coPayBtns().forEach((b) => { b.disabled = true; });
+  if (!coLocked()) lockCheckoutEmail(await sessionEmail());   // нажала раньше, чем подставилась почта
+  if (!coLocked()) { coGoFree(); coStepOpen(m, false, via); return; }   // вход протух: как гостья
+  track("pay_try", coVia(m, via));
+  try { await ({ wfp: goCheckoutSubmit, tribute: goTribute, lava: goLavaEuro, lava_other: goLavaCurrency })[m](); } catch (e) { showFormError(CO_FAIL_MSG); }
+  if (coLeft) return;   // уходим на страницу оплаты, кнопка остаётся занятой
+  coGoFree();
+  if (els.viewCheckout.hidden) return;
+  const err = els.formError.hidden ? "" : els.formError.textContent;
+  applyCountryPay();
+  if (!err) return;
+  showFormError(err);
+  const r = els.formError.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) els.formError.scrollIntoView({ block: "center" });
+}
+// Основная кнопка кассы: "" - WayForPay (после неудачи бывает Tribute), "rub" - Tribute, "by" - Lava EUR (после неудачи Lava - Tribute).
+function coMainMethod() {
+  const f = coFailState(), r = payRegion();
+  if (r === "") return f && f.next === "tribute" ? "tribute" : "wfp";
+  return r !== "by" || (f && f.next === "tribute") ? "tribute" : "lava";
+}
 function coMainPay(via) {
-  if (payRegion() === "") { coStepOpen("wfp", false, via); return; }
+  if (payRegion() === "") { coPress("wfp", via); return; }
   coRubPay(via);
 }
-function coRubPay(via) {
-  const fb = coFailState();
-  coStepOpen(payRegion() !== "by" || (fb && fb.next === "tribute") ? "tribute" : "lava", false, via);
+function coRubPay(via) { coPress(coRubMethod(), via); }
+function coRubMethod() { return payRegion() === "" ? "tribute" : coMainMethod(); }
+
+// КОРОТКАЯ КАССА (28.12.2026): вошла, и подписка у неё уже была (дом открылся, экран «Подписка» или ответ «закончилась»).
+// Гостьи и новенькие видят прежнюю кассу.
+let coMember = false;
+// Платила ли она картой с автопродлением: от этого зависит «Введи карту заново». Подарок, ручной доступ, разовая оплата и
+// перенесённые из старого клуба без тарифа - нет. Пока ответа web-subscription нет (false) - нейтральный текст, он верен для всех.
+let coCard = false;
+function coPaidByCard(sub) { return !!sub && ["wayforpay", "lava", "tribute"].includes(sub.source) && sub.pay_mode !== "once" && !!sub.plan; }
+function coShort() { return coMember && hasStoredSession(); }
+function coWallet() { return isAppleMobile() ? "Apple\u00A0Pay" : /Android/i.test(navigator.userAgent || "") ? "Google\u00A0Pay" : ""; }
+function coShortFill() {
+  const view = els.viewCheckout, sub = document.getElementById("co-short-sub"), sum = document.getElementById("co-sum-note"), vpn = document.getElementById("co-vpn-note");
+  if (!view || !sub || !sum || !vpn) return;
+  const short = coShort(), region = payRegion(), w = coWallet(), m = coMainMethod(), direct = coLocked() && !coStep;
+  view.classList.toggle("co-short", short);
+  sub.hidden = !short || region !== "";
+  sub.textContent = (coCard ? "Введи карту заново, той же или другой." : "Оплатить можно любой картой.") + (w ? " С\u00A0" + w + " вводить ничего не нужно." : "");
+  // «Ты вошла как ...» - мелко в самый низ, на обычной кассе на прежнем месте.
+  const who = document.getElementById("checkout-session"), at = short ? document.querySelector("#view-checkout .pay-docs") : document.getElementById("plans");
+  if (who && at && at.nextElementSibling !== who) at.after(who);
+  const first = document.getElementById(m === "wfp" ? "btn-pay" : "btn-pay-rub");
+  sum.textContent = direct ? coStepNote(m) : "";
+  sum.hidden = !sum.textContent;
+  if (!sum.hidden && first.nextElementSibling !== sum) first.after(sum);
+  vpn.hidden = !(direct && m === "tribute" && region === "rub");
+  const last = ["co-inapp-note", "pay-sbp-note", "pay-cancel-note"].map((id) => document.getElementById(id)).find((e) => e && !e.hidden);
+  if (!vpn.hidden && last && last.nextElementSibling !== vpn) last.after(vpn);
 }
 
 // ===== НИЖНЯЯ КНОПКА КАССЫ (19.12.2026) =====
@@ -1276,6 +1387,8 @@ function coHintSync() {
 
 // --- сообщения об ошибке ---
 function showEmailError(msg) {
+  // Почта из сессии, поправить её здесь нельзя: ошибка стоит под кнопками (28.12.2026).
+  if (msg && coLocked()) { showFormError("Платёжная система не приняла твою почту. Напиши нам: " + SUPPORT.email + ", поможем оплатить."); return; }
   // Ошибка почты, а шаг закрыт (Lava вернула на кассу): открываем шаг, иначе ошибку не к чему приложить.
   if (msg && !coStep) coStepOpen(coStepLast || "lava_other", true);
   els.emailError.textContent = msg || "";
@@ -1484,6 +1597,7 @@ let connRetryFn = null;
 // перезагрузкой страницы (по факту - удачным входом, дальше экран не показывается).
 let connRetryUsed = false;
 function showConnection(retryFn) {
+  payBackClose();
   track("conn_screen");
   connRetryFn = typeof retryFn === "function" ? retryFn : null;
   hidePayFlowExtra();
@@ -1563,15 +1677,23 @@ async function goCheckoutSubmit() {
   if (!email) return;
   state.method = "wayforpay";
   state.email = email;
-  track("pay_click", "wfp");
+  track("pay_click", coD("wfp"));
   clearLavaReturn();   // WFP не использует stash; чистим, чтобы бут на возврате не ушёл в заглушку
   coGoBusy("Открываем оплату...");
+  coWaitOn();
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_CHECKOUT_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), ...orderMark() }),
-  });
+    body: JSON.stringify({ email, plan: state.plan, method: "wayforpay", shown_amount: shownAmount(), try_id: coTryId(email), ...orderMark() }),
+  }, { timeoutMs: WFP_ORDER_TIMEOUT_MS });
+  coWaitOff();
   const data = r.data || {};
+  if (r.state !== "unreachable") coTryDone();
+  // Первый счёт она уже оплатила по письму кассы: второй раз платить не даём, открываем как возврат с оплаты.
+  if (data.error === "already_paid" && data.orderReference) {
+    window.location.href = location.pathname + "?paid=1&order=" + encodeURIComponent(data.orderReference); return;
+  }
+  if (els.viewCheckout.hidden) { coGoFree(); return; }   // ушла с кассы, пока ждали: на оплату не уводим
   if (r.state === "ok" && data.ok && data.invoiceUrl) {
     markPayTry("wfp", "left", { order: data.orderReference || "", email });
     payLeave("wfp"); window.location.href = data.invoiceUrl; return;
@@ -1582,8 +1704,9 @@ async function goCheckoutSubmit() {
   // Ошибка почты - не неудача способа оплаты: её исправляют в поле, кнопки не меняем.
   const emailIssue = data.error === "invalid_email_domain" || (r.status === 400 && data.error !== "payment_init_failed") || data.error === "invalid_email";
   // Не открылась оплата: назад к кнопкам, первой там может стать другой способ. Ошибка почты и 429 - остаёмся на шаге.
-  if (!emailIssue && r.status !== 429) { markPayTry("wfp", "pay_error", { email }); coStepBack(); }
-  if (r.state === "unreachable") showFormError(coNetMsg(r));
+  if (!emailIssue && r.status !== 429) { markPayTry("wfp", r.state === "unreachable" ? "no_page" : "pay_error", { email }); coStepBack(); }
+  // Вне рублёвых поясов и Минска всё сказано в заголовке «Страница оплаты не открылась».
+  if (r.state === "unreachable") { if (payRegion() !== "") showFormError(coNetMsg(r)); }
   else if (r.status === 429) showFormError(CO_RATE_MSG);
   // Домен не принимает почту (проверка MX на сервере) - это почти всегда опечатка в домене.
   else if (data.error === "invalid_email_domain") showEmailError("Проверь адрес: домен не принимает почту. Опечатка?");
@@ -1641,7 +1764,8 @@ const EU_TRIBUTE_LABEL = "Оплатить картой через другой 
 // Гостья и обычная покупательница видят обычное «Открой доступ к приложению» (16.12.2026).
 let coSubGrace = false;
 function coTitleText(fail) {
-  return fail ? "Оплата не прошла" : coSubGrace ? "Продли подписку" : "Открой доступ к приложению";
+  const f = fail && coFailState();
+  return f && (f.noPage || f.t.why === "pay_error") ? "Страница оплаты не открылась" : fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
 }
 function setCoSubGrace(on) {
   coSubGrace = !!on;
@@ -1670,6 +1794,7 @@ function applyCountryPay() {
   }
   const sub = document.getElementById("co-fail-sub");
   if (sub) sub.textContent = rubFail ? "Попробуй ещё раз картой"
+    : fail && fail.noPage ? "Попробуй ещё раз"
     : euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
   if (fail && !wasFail) showFormError("");   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
@@ -1783,6 +1908,7 @@ function applyCountryPay() {
   if (fail) track("co_reserve", fail.t.why || "left", true);
   if (fail && fail.next === "tribute") track("co_reserve", fail.by ? "lava_to_tribute" : rubFail ? "rub_card" : euBlocked ? "wfp_blocked" : "wfp_to_tribute", true);
   if (euRetry) track("co_reserve", "wfp_retry", true);
+  coShortFill();
   coBarWatch();   // основная кнопка могла смениться
 }
 // --- Tribute: карта (любая, включая российские) или СБП, обе с автопродлением ---
@@ -1795,7 +1921,7 @@ async function goTribute() {
   if (!email) return;
   state.method = "tribute";
   state.email = email;
-  track("pay_click", "tribute");
+  track("pay_click", coD("tribute"));
   coGoBusy("Готовим оплату...");
   // БЕЗ автоповтора: повтор создаст второй заказ. Повторяет человек кнопкой.
   const r = await sbFetch(CREATE_TRIBUTE_ORDER_URL, {
@@ -1824,7 +1950,7 @@ function goLavaCurrency() {
   if (!email) return;
   state.method = "lava";
   state.email = email;
-  track("pay_click", "lava");
+  track("pay_click", coD("lava"));
   showLavaCurrency();
 }
 // --- Беларусь: первая кнопка кассы -> сразу счёт Lava в евро, без экрана выбора способа ---
@@ -1835,9 +1961,9 @@ function goLavaEuro() {
   state.method = "lava";
   state.email = email;
   state.lavaCurrency = "EUR";
-  track("pay_click", "lava");
-  onLavaPay({
-    btn: document.getElementById("btn-go"),
+  track("pay_click", coD("lava"));
+  return onLavaPay({
+    btn: coPay ? coPayBtn : document.getElementById("btn-go"),
     errEl: document.getElementById("form-error"),
     hint: document.getElementById("pay-by-hint"),
   });
@@ -1877,7 +2003,7 @@ async function onLavaPay(ui) {
   const hint = ui ? ui.hint : document.getElementById("lavacur-hint");
   const label = (btn && btn.dataset.label) || "Оплатить";
   const sbp = state.lavaCurrency === "SBP";
-  if (btn && btn.disabled) return;   // уже ждём счёт: второй клик дал бы второй инвойс
+  if (btn && btn.disabled && !coPay) return;   // уже ждём счёт: второй клик дал бы второй инвойс
   // co_method (25.11.2026): какой способ Lava выбран на последнем шаге перед счётом. У WFP и
   // Tribute способ виден по pay_try/pay_click, у Lava там только «lava» до выбора валюты.
   track("co_method", sbp ? "lava_sbp" : (state.lavaCurrency === "EUR" ? "lava_eur" : "lava_rub"));
@@ -1901,7 +2027,7 @@ async function onLavaPay(ui) {
   if (data.error === "price_changed") {
     if (btn) { btn.disabled = false; btn.textContent = label; }
     if (hint) hint.hidden = true;
-    if (!(data.kept && coStep)) showCheckout();   // Минск: с шага почты при прежней цене не уходим
+    if (!coPay && !(data.kept && coStep)) showCheckout();   // Минск: с шага почты при прежней цене не уходим
     onPriceChanged(data); return;
   }
   if (r.state === "ok" && data.ok && data.paymentUrl && data.order_reference) {
@@ -1913,7 +2039,7 @@ async function onLavaPay(ui) {
   }
   // Lava строже нас по email (напр. отбивает несуществующий домен) -> возвращаем на экран 1 к полю почты.
   if (data.error === "invalid_email") {
-    showCheckout();
+    if (!coPay) showCheckout();
     showEmailError(CO_EMAIL_PAY_HINT);
     return;
   }
@@ -1954,10 +2080,12 @@ async function checkPaidOnce(order) {
   if (r.state === "ok" && data.ok && data.email) return { email: data.email };
   lastUnpaidWallet = r.state === "ok" && data.wallet === true;   // отказ WayForPay через Apple Pay / Google Pay (02.12.2026)
   lastUnpaidBlocked = r.state === "ok" && data.country_blocked === true;   // отказ 1135 (03.12.2026)
+  lastUnpaidDeclined = lastUnpaidWallet || lastUnpaidBlocked || (r.state === "ok" && data.declined === true);   // банк отказал, а не «ответа ещё нет» (28.12.2026)
   return null;
 }
 var lastUnpaidWallet = false;
 var lastUnpaidBlocked = false;
+var lastUnpaidDeclined = false;
 async function payPoll() {
   if (!payWaitVisible()) { stopPayPoll(); return; }
   const r = readLavaReturn();
@@ -1996,7 +2124,9 @@ window.addEventListener("pageshow", (e) => {
   // Отпускаем кнопки и перерисовываем порядок по метке.
   if (e && e.persisted && els.viewCheckout && !els.viewCheckout.hidden) {
     coStepClose(true);
+    coGoFree();
     applyCountryPay();
+    if (sb && hasStoredSession()) watchTry();
   }
   if (readLavaReturn() && els.viewLavaCurrency && !els.viewLavaCurrency.hidden) showPayWait();
 });
@@ -2348,6 +2478,7 @@ function ymPurchase(order) {
 function showPaidDone(email, order) {
   stripPaidParams();
   ymPurchase(order);
+  markPaidSeen(order);
   // Меню встроенного браузера открывает в Safari текущий адрес: пусть это будет вход, а не
   // использованный заказ. Бут снимет метку, а при живой сессии уведёт в дом.
   try { history.replaceState(null, "", "/?login=1"); } catch (e) {}
@@ -2435,10 +2566,10 @@ els.form.addEventListener("submit", (e) => {
 });
 {
   const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", (e) => { e.preventDefault(); fn(e); }); };
-  // Кнопки способов только открывают шаг почты (17.12.2026), заказ создаёт coStepGo.
-  bind("btn-pay", () => coStepOpen("wfp", false, "main"));
-  bind("to-lava-currency", () => coStepOpen("tribute"));   // "": вторая кнопка -> Tribute
-  bind("pay-other", () => { track("co_reserve_click", (readPayTry() || {}).why || ""); coStepOpen("lava_other"); }); // «Резервный способ оплаты» -> экран 2 (Lava)
+  // Гостье кнопки способов открывают шаг почты (17.12.2026), заказ создаёт coStepGo. Вошедшей - сразу заказ (coPress).
+  bind("btn-pay", () => coPress("wfp", "main"));
+  bind("to-lava-currency", () => coPress("tribute"));   // "": вторая кнопка -> Tribute
+  bind("pay-other", () => { track("co_reserve_click", (readPayTry() || {}).why || ""); coPress("lava_other"); }); // «Резервный способ оплаты» -> экран 2 (Lava)
   bind("btn-pay-rub", () => coRubPay("main"));
   bind("co-step-back", () => coStepBack());
   bind("co-typo-fix", coTypoFix);
@@ -2693,6 +2824,7 @@ let checkoutBackTo = null;
 function checkoutBack() {
   const t = checkoutBackTo;
   checkoutBackTo = null;
+  setOrderSrc("");
   if (t === "subscription") { openSubscription(); return; }
   if (t === "login") { showLogin(); return; }
   if (t === "home") { backToHome(); return; }
@@ -2746,6 +2878,7 @@ async function fillCheckoutSession() {
   const email = await fillSessionBlock("checkout-session", "checkout-session-email");
   const g = document.getElementById("checkout-guest-login"); if (g) g.hidden = !!email;
   lockCheckoutEmail(email);
+  coShortFill();
   if (email) loadKeptPrice();   // вошедшая на кассе: узнать, сохраняется ли её прежняя цена
 }
 // Прежняя цена вошедшей (01.12.2026): тот же web-subscription, что экран подписки. Нет ответа - обычная цена,
@@ -2757,6 +2890,7 @@ async function loadKeptPrice() {
     const r = await sbFetch(WEB_SUB_URL, { method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token } }, { retry: true });
     const sub = r.state === "ok" && r.data && r.data.ok ? r.data.subscription : null;
+    if (sub) coCard = coPaidByCard(sub);
     setKeptPrice(sub && sub.kept_price);
     setCoSubGrace(sub && sub.status === "grace");
     if (els.viewCheckout && !els.viewCheckout.hidden) checkoutFillPrice();
@@ -2786,6 +2920,7 @@ async function sessionExit(target) {
   forgetEmail();
   setKeptPrice(null);   // чужая прежняя цена не остаётся на кассе после выхода
   setCoSubGrace(false);
+  coMember = coCard = false;
   if (els.email) els.email.value = "";   // следующий чекаут начинается с чистого поля
   lockCheckoutEmail(null);
   if (target === "login") showLogin(); else showStart();
@@ -2821,6 +2956,7 @@ function showCheckout() {
   els.viewAccess.hidden = true;
   clearLavaReturn();   // ушли на чекаут -> сбрасываем незавершённый Lava-возврат (ложный мост)
   coStepClose(true);   // касса всегда открывается с кнопок
+  coGoFree();
   els.viewCheckout.hidden = false;
   fillCheckoutSession();   // блок выхода для залогиненной; без сессии остаётся скрытым
   // существующая инициализация чекаута (ровно как было на старте) - оплатная ветка не тронута
@@ -2833,7 +2969,7 @@ function showCheckout() {
   // Прямой заход на кассу (?buy=1): витрины не было, цены ещё нет. Догружаем и дописываем.
   if (!publicData) loadPublicLibrary().then(updateRecurrentNote).catch(() => {});
   applyCountryPay();
-  coReviews();
+  if (!coShort()) coReviews();
   // d = откуда пришла (10.11.2026): метку ставит тот, кто открывает кассу (checkoutFrom), и она
   // гасится здесь же. Внутренние возвраты на кассу (назад с выбора валюты и т.п.) идут с пустой d.
   track("checkout", checkoutFrom, true);
@@ -3160,7 +3296,11 @@ function renderLive(data, completed) {
 // Рендер дома из ответа get-home (реальные данные)
 function renderHome(data) {
   if (paidBack) trackPaid();   // вошедшая вернулась с Tribute или Lava с успехом, и доступ открыт
+  payTriedAt = (readPayTry() || {}).ts || payTriedAt;   // для окна «Оплата не прошла»: только что платила
   clearPayTry();   // дом = доступ есть, неудачная попытка оплаты больше не актуальна
+  coMember = true;
+  // Отказ списания и отключённое продление бывают только у оплаченной подписки: касса сразу с верным текстом.
+  if (data.pay_mode !== "once" && (data.status === "grace" || data.cancelled)) coCard = true;
   homeData = data;   // сохраняем для экранов спринт/день и обновления прогресса
   navStack = [];     // дом - основание стека: пришли сюда, история пройдена
   const completed = new Set((data.progress && data.progress.completed_day_ids) || []);
@@ -3294,6 +3434,8 @@ function renderHome(data) {
   const onceWarn = subOnce && onceLeft != null && onceLeft <= 3;
   const subCardEl = document.getElementById("home-sub-card");
   if (subCardEl) subCardEl.classList.toggle("home-sub-warn", onceWarn);
+  // В отсрочке про оплату говорит карточка наверху (28.12.2026), внизу не повторяем. Сервер без неё - нижняя остаётся.
+  if (subCardEl) subCardEl.hidden = subGrace && !!(data.pay_fail || data.end_card);
   if (subTitleEl) subTitleEl.textContent = subGrace ? "Оплата не прошла"
     : onceWarn ? "Продлите доступ"
     : subOnce ? "Оплачено без автопродления"
@@ -3353,7 +3495,7 @@ if (homeEls.supportBtn) {
     e.stopPropagation();
     close();
     try { if (sb) await sb.auth.signOut(); } catch {}
-    forgetEmail();
+    forgetEmail(); coMember = coCard = false;
     showStart();   // выход -> стартовый экран (Войти/Оформить); токен сессии снят signOut'ом
   });
   document.addEventListener("click", (e) => { if (!panel.hidden && !wrap.contains(e.target)) close(); });
@@ -3680,6 +3822,8 @@ function rowsHtml(rows) {
 const CANCEL_BTN_HTML = '<button type="button" class="sub-ghost" id="sub-cancel-btn">Отключить автопродление</button>';
 
 function renderSubscription(sub) {
+  coMember = true;
+  coCard = coPaidByCard(sub);
   setKeptPrice(sub.kept_price);   // её прежняя цена (01.12.2026): касса из «Оплатить» покажет её
   setCoSubGrace(sub.status === "grace");
   const until = fmtDateDots(sub.valid_until);      // в карту, цифрами
@@ -3730,7 +3874,8 @@ function renderSubscription(sub) {
             (sub.grace_reason === "no_callback"
               ? "Продление подписки не прошло"
               : "Банк отклонил списание" + (failedWords ? " " + failedWords : "")) +
-            '. Обычно помогает повторить оплату - деньги спишутся один раз.</p>';
+            (sub.need_card ? '.</p>' : '. Обычно помогает повторить оплату - деньги спишутся один раз.</p>');
+    if (nextTryText(sub)) html += '<p class="mnote">' + escapeHtml(nextTryText(sub)) + '</p>';
     html += '<button type="button" class="sub-primary" id="sub-renew">' +
             (price ? "Оплатить " + escapeHtml(price) : "Оплатить") + '</button>';
     html += rowsHtml([
@@ -3772,7 +3917,7 @@ function renderSubscription(sub) {
     wireResume = !!resumeWords;
     const paySum = priceText(sub.pay_price);   // та же сумма, что в карточке на главной
     html += '<button type="button" class="sub-primary" id="sub-renew">' + (wireResume ? "Включить продление" : "Продлить" + (paySum ? " за " + escapeHtml(paySum) : "")) + '</button>' +
-      (wireResume ? '<p class="care-note sub-note">' + escapeHtml(resumeWords + (price ? " спишется " + price : " подписка продлится")) + '</p>' : "") +
+      (wireResume ? '<p class="care-note sub-note">' + escapeHtml("Сейчас ничего не спишется. Следующая оплата " + resumeWords + (price ? ", " + price.replace(" ", "\u00A0") : "")) + '</p>' : "") +
       '<div class="sub-result" id="sub-resume-result" hidden></div>';
     html += rowsHtml([
       sub.plan ? ["Тариф", planText(sub.plan)] : null,
@@ -3814,7 +3959,7 @@ function renderSubscription(sub) {
   box.innerHTML = html;
   if (wireRenew) {
     const rb = document.getElementById("sub-renew");
-    if (rb) rb.addEventListener("click", function () { hideContentViews(); checkoutBackTo = "subscription"; showCheckout(); });
+    if (rb) rb.addEventListener("click", function () { setOrderSrc(""); hideContentViews(); checkoutBackTo = "subscription"; showCheckout(); });
   }
   if (wireRenewOnce) {
     const ob = document.getElementById("sub-renew-once");
@@ -3857,7 +4002,7 @@ async function renewOnceFromSubscription() {
   hideContentViews(); checkoutBackTo = "subscription"; showCheckout();
   await fillCheckoutSession();   // почта залогиненной в поле кассы (readCheckoutEmail читает его)
   state.lavaCurrency = "SBP";
-  track("pay_try", "lava");
+  track("pay_try", coD("lava"));
   goLavaCurrency();
   const r = document.querySelector('input[name="lavacur"][value="SBP"]');
   if (r) { r.checked = true; paintCur(); }
@@ -3866,9 +4011,11 @@ async function renewOnceFromSubscription() {
 // ===================== ОКНО ОТКЛЮЧЕНИЯ И КАРТОЧКА НА ГЛАВНОЙ (27.12.2026) =====================
 // Даты и право на «Напомнить» считает сервер (web-subscription: off, get-home: end_card, remind_card). Здесь только показ.
 // Отключение срабатывает сразу, причины спрашиваем после и не обязательно.
-const OFF_REASONS = [["just_in_case", "Отключила на всякий случай"], ["not_now", "Сейчас не до этого, вернусь позже"],
+const OFF_REASONS = [["just_in_case", "На всякий случай"], ["not_now", "Сейчас не до этого"],
   ["money", "Деньги нужны на другое"], ["expensive", "Дорого"], ["not_mine", "Не нашла своего"], ["broken", "Что-то не работает"], ["other", "Другое"]];
 const dayWords = (day) => fmtDayMonth(dayIso(day));
+// День напоминания: за 3 дня до списания, как REMIND_BEFORE на сервере.
+const remindWords = (day) => { const d = new Date(dayIso(day)); d.setDate(d.getDate() - 3); return fmtDayMonth(d); };
 // Действия с деньгами и обещания: без автоповтора.
 async function carePost(url, body, timeoutMs) {
   const token = await getToken();
@@ -3883,9 +4030,22 @@ async function refreshHomeQuiet() {
   const r = await carePost(GET_HOME_URL);
   if (r.state !== "ok" || !r.data.access) return;
   homeData = r.data;
+  if (!homeData.pay_fail) closePayFail();
   if (els.viewHome && !els.viewHome.hidden) { const y = window.scrollY; renderHome(homeData); window.scrollTo(0, y); }
 }
-function goPay(backTo, kept) {
+// То же для экрана «Подписка» под окном: прокрутку и окно не трогаем, без «Загружаем». Не ответил сервер - остаётся как
+// было, экран перечитается при закрытии окна.
+async function refreshSubQuiet() {
+  const view = document.getElementById("view-subscription"), content = document.getElementById("sub-content");
+  if (!view || view.hidden || !content || content.hidden) return;
+  const r = await carePost(WEB_SUB_URL);
+  if (r.state !== "ok" || !r.data.ok || !r.data.subscription || view.hidden || content.hidden) return;
+  const y = window.scrollY;
+  renderSubscription(r.data.subscription);
+  window.scrollTo(0, y);
+}
+function goPay(backTo, kept, src) {
+  setOrderSrc(src || "");
   if (kept) setKeptPrice(kept);
   hideContentViews(); checkoutBackTo = backTo; showCheckout();
 }
@@ -3950,6 +4110,7 @@ function openOffSheet(sub) {
       const c = await carePost(RENEWAL_CARE_URL, { action: "off" });
       busy(false);
       offAfter(sub, c.state === "ok" && c.data.ok ? c.data : {}, r.data.verified === false);
+      if (r.data.verified !== false) refreshSubQuiet();
       refreshHomeQuiet();
       return;
     }
@@ -3960,41 +4121,49 @@ function openOffSheet(sub) {
   });
 }
 
-// «Готово, продление включено»: после «Напомнить» и после «Включить обратно». Без d.remind_on - напоминания нет.
+// «Готово, продление включено»: после «Напомнить» и после «Включить и напомнить». Без d.remind_on - напоминания нет.
+// remind_failed: напомнить обещали, а запомнить не вышло. Говорим прямо, чтобы она на письмо не рассчитывала.
 function offDone(d) {
   const body = offSheet(() => { if (!document.getElementById("view-subscription").hidden) openSubscription(); });
   body.innerHTML = '<b class="off-title" id="off-title">Готово, продление включено</b><p class="off-text">' +
     (d.remind_on ? "Напомним <b>" + escapeHtml(dayWords(d.remind_on)) + "</b> " + (d.email ? "здесь и письмом." : "здесь, на главной.")
       : d.charge_on ? "Следующая оплата <b>" + escapeHtml(dayWords(d.charge_on)) + "</b>." : "") +
+    (d.remind_failed ? " Напоминание не сохранилось. Отключить продление можно здесь в любой день." : "") +
     '</p><button type="button" class="sub-primary off-last" id="off-ok">Хорошо</button>';
   document.getElementById("off-ok").addEventListener("click", () => closeOffSheet());
 }
 
-// Вторая шторка: продление уже выключено. d - ответ renewal-care «off»; пустой (сеть) - дату считаем сами, лишнего не обещаем.
+// Вторая шторка: продление уже отключено. d - ответ renewal-care «off»; пустой (сеть) - дату считаем сами, лишнего не обещаем.
+// cautious: касса отключение не подтвердила. Тогда без галочки и без «Списаний больше не будет».
+const OFF_OK_IC = '<div class="off-ok-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.7 3.7 7.3-8"/></svg></div>';
 function offAfter(sub, d, cautious) {
   const picked = new Set(), end = d.access_end_on ? dayWords(d.access_end_on) : fmtDayMonth(accessEndIso(sub));
   let sent = "";
-  const save = () => {   // уходит и по «Готово», и если закрыла окно мимо кнопки
-    if (!picked.size) return Promise.resolve();
+  const save = async () => {   // уходит и по «Отправить», и если закрыла окно мимо кнопки. false - не дошло
+    if (!picked.size) return true;
     const inp = document.getElementById("off-other");
     const b = { action: "reasons", reasons: [...picked], other: picked.has("other") && inp ? inp.value : "" }, key = JSON.stringify(b);
-    if (key === sent) return Promise.resolve();
+    if (key === sent) return true;
     sent = key;
-    return carePost(RENEWAL_CARE_URL, b).catch(() => {});
+    const r = await carePost(RENEWAL_CARE_URL, b).catch(() => null);
+    if (r && r.state === "ok" && r.data.ok) return true;
+    sent = "";
+    return false;
   };
   const back = () => { if (!document.getElementById("view-subscription").hidden) openSubscription(); };
   const body = offSheet(() => { save(); back(); });
-  body.innerHTML = '<b class="off-title" id="off-title">Продление выключено</b>' +
-    '<p class="off-text">Доступ остаётся' + (end ? " до <b>" + escapeHtml(end) + "</b>" : "") + ', всё, что ты прошла, сохранится. ' +
-      (cautious ? "Если увидишь новое списание, напиши в поддержку, вернём. " : "") + 'Почему отключила? Можно выбрать несколько.</p>' +
-    '<div class="off-chips">' + OFF_REASONS.map((r) => '<button type="button" class="off-chip" aria-pressed="false" data-r="' + r[0] + '">' + r[1] + '</button>').join("") + '</div>' +
+  body.innerHTML = (cautious ? "" : OFF_OK_IC) + '<b class="off-title" id="off-title">Продление отключено</b>' +
+    '<p class="off-text">' + (cautious ? "" : "Списаний больше не будет. ") + 'Доступ открыт' + (end ? " до <b>" + escapeHtml(end) + "</b>" : "") +
+      ', всё, что ты прошла, сохранится.' + (cautious ? " Если увидишь новое списание, напиши в поддержку, вернём." : "") + '</p>' +
+    '<div class="off-ask"><b id="off-ask">Почему отключила?</b><span>Можно выбрать несколько</span></div>' +
+    '<div class="off-chips" role="group" aria-labelledby="off-ask">' + OFF_REASONS.map((r) => '<button type="button" class="off-chip" aria-pressed="false" data-r="' + r[0] + '">' + r[1] + '</button>').join("") + '</div>' +
     '<input type="text" class="off-other" id="off-other" maxlength="200" placeholder="Напиши, если хочешь" aria-label="Другая причина" hidden>' +
     '<p class="off-help" id="off-help" hidden>Расскажи, что не работает, мы поможем: ' + supportContactsHtml() + '</p>' +
-    '<button type="button" class="sub-primary" id="off-back" hidden>' + (d.resume && d.resume.can_remind ? "Включить обратно с напоминанием" : "Включить продление обратно") + '</button>' +
     (d.kept && d.kept.until_on ? '<p class="off-kept">Если вернёшься до <b>' + escapeHtml(dayWords(d.kept.until_on)) + '</b>, твоя цена сохранится: ' + escapeHtml(priceText(d.kept)) + ' в месяц</p>' : "") +
-    '<button type="button" class="sub-quiet off-last" id="off-skip">Пропустить</button>' + offErrHtml;
+    '<button type="button" class="sub-quiet off-last" id="off-skip">Пропустить</button>' +
+    '<button type="button" class="sub-primary off-last" id="off-send" hidden>Отправить</button>' + offErrHtml;
   const other = document.getElementById("off-other"), help = document.getElementById("off-help");
-  const on = document.getElementById("off-back"), skip = document.getElementById("off-skip");
+  const send = document.getElementById("off-send"), skip = document.getElementById("off-skip");
   body.querySelector(".off-chips").addEventListener("click", (e) => {
     const c = e.target.closest(".off-chip"); if (!c || offSheetBusy) return;
     const k = c.dataset.r, sel = !picked.has(k);
@@ -4002,26 +4171,52 @@ function offAfter(sub, d, cautious) {
     c.setAttribute("aria-pressed", String(sel));
     other.hidden = !picked.has("other"); if (k === "other" && sel) other.focus();
     help.hidden = !picked.has("broken");
-    on.hidden = !(d.resume && picked.has("just_in_case"));
-    skip.textContent = picked.size ? "Готово" : "Пропустить";
+    send.hidden = !picked.size; skip.hidden = !!picked.size;
+    if (sel && !help.hidden && (k === "broken" || k === "other")) help.scrollIntoView({ block: "nearest" });   // контакты не прячутся под кнопкой
   });
   skip.addEventListener("click", () => closeOffSheet());
+  send.addEventListener("click", async () => {
+    offSheetBusy = true; send.disabled = other.disabled = true; send.textContent = "Отправляем…";
+    const ok = await save();
+    offSheetBusy = false;
+    if (!ok) {
+      send.disabled = other.disabled = false; send.textContent = "Отправить";
+      offErr("Ответ не отправился. Продление отключено, это уже сработало. Попробуй ещё раз или просто закрой окно.");
+      return;
+    }
+    offThanks(d, picked.has("just_in_case"), back);
+  });
+}
+
+// Третий шаг: причины записаны. Включить обратно предлагаем только при «На всякий случай» и если это без оплаты (d.resume).
+function offThanks(d, justInCase, back) {
+  const body = offSheet(back), offer = justInCase && d.resume, remind = offer && d.resume.can_remind;   // причины уже ушли, при закрытии не шлём
+  const label = remind ? "Включить и напомнить" : "Включить продление";
+  body.innerHTML = '<b class="off-title" id="off-title">Спасибо, записали 💜</b>' + (offer
+    ? '<p class="off-text">' + (remind
+        ? "Если боишься забыть о списании, можем включить продление обратно и напомнить <b>" + escapeHtml(remindWords(d.resume.charge_on)) + "</b>, за 3 дня до оплаты. Отключить можно будет и тогда."
+        : "Если передумаешь, можно включить продление обратно. Сейчас ничего не спишется, следующая оплата <b>" + escapeHtml(dayWords(d.resume.charge_on)) + "</b>. Отключить можно в любой день.") + '</p>' +
+      '<button type="button" class="sub-primary" id="off-back">' + label + '</button>' +
+      '<button type="button" class="sub-ghost off-last" id="off-stay">Оставить отключённым</button>' + offErrHtml
+    : '<button type="button" class="sub-ghost off-last off-only" id="off-stay">Закрыть</button>');
+  const on = document.getElementById("off-back"), stay = document.getElementById("off-stay");
+  stay.addEventListener("click", () => closeOffSheet());
+  if (!on) return;
   on.addEventListener("click", async () => {
-    const label = on.textContent;
-    offSheetBusy = true; on.disabled = skip.disabled = true; on.textContent = "Включаем…";
-    await save();
+    offSheetBusy = true; on.disabled = stay.disabled = true; on.textContent = "Включаем…";
     const r = await carePost(RESUME_SUB_URL, null, 35000);
     if (r.state === "ok" && r.data.ok) {
-      const m = d.resume.can_remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
+      const m = remind ? await carePost(RENEWAL_CARE_URL, { action: "remind" }, 20000) : null;
       offSheetBusy = false;
-      offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on });
+      offDone(m && m.state === "ok" && m.data.ok ? m.data : { charge_on: d.resume.charge_on, remind_failed: !!remind });
+      refreshSubQuiet();
       refreshHomeQuiet();
       return;
     }
-    offSheetBusy = false; on.disabled = skip.disabled = false; on.textContent = label;
+    offSheetBusy = false; on.disabled = stay.disabled = false; on.textContent = label;
     if (r.data.result === "need_checkout") { offSheetClose = null; closeOffSheet(); goPay("subscription", d.kept); return; }
     offErr(r.state === "unreachable" ? "Нет ответа от сервера. Обнови экран: там видно, включилось ли продление."
-      : "Не получилось включить, продление пока выключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".");
+      : "Не получилось включить, продление пока отключено. Попробуй ещё раз или напиши нам: " + supportContactsHtml() + ".");
   });
 }
 
@@ -4036,6 +4231,8 @@ const CARE_IC = {
 function renderCare(data, sprint, done, total) {
   const box = document.getElementById("home-care");
   if (!box) return;
+  if (!data.pay_fail) closePayFail();   // оплатила или срок вышел: окно больше не о чем
+  else { renderPayFailCard(box, data.pay_fail); return; }
   const e = data.end_card, m = e ? null : data.remind_card, kind = e ? "end" : "remind";
   // Карточки по одной: доступ, напоминание, профиль.
   if (!e && !m && data.profile && data.profile.card && !introDue(data.profile)) { renderProfileCard(box); return; }
@@ -4082,6 +4279,123 @@ function renderCare(data, sprint, done, total) {
     try { localStorage.setItem(CARE_HIDE_KEY, kind + ":" + today); } catch (x) {}
     box.hidden = true; box.innerHTML = "";
   });
+}
+
+// ===================== ОКНО «ОПЛАТА НЕ ПРОШЛА» (28.12.2026) =====================
+// Показывать ли, дату и цены решает сервер (get-home: pay_fail). Здесь только показ.
+// Раз в день, не поверх звука, видео, кассы и других окон. Закрывается только кнопкой. Потом наверху главной остаётся карточка.
+const PAY_FAIL_KEY = "irenabio_payfail_day";
+const PAY_FAIL_SRC = "okno_oplata";
+const PAY_FAIL_IC = '<svg class="pf-ic" viewBox="0 0 96 76" aria-hidden="true"><rect x="4" y="6" width="74" height="52" rx="9" fill="#6B4A85"/>' +
+  '<rect x="4" y="18" width="74" height="11" fill="#2E1C38"/><rect x="13" y="41" width="24" height="6" rx="3" fill="#CDB4DE"/>' +
+  '<circle cx="74" cy="54" r="19" fill="#FF2D3F" stroke="#1F1824" stroke-width="5"/>' +
+  '<path d="M67.5 47.5l13 13M80.5 47.5l-13 13" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>';
+const PAY_WAIT_MS = 15 * 60000;
+var payTriedAt = 0;      // когда уходила платить; var: renderHome может прийти раньше этой строки
+let payFailShown = "";   // запасная отметка дня: localStorage может быть закрыт
+let payFailBack = null;  // куда вернуть фокус
+const payFailOpen = () => { const el = document.getElementById("pay-fail"); return !!el && !el.hidden; };
+// Дата следующей попытки (29.12.2026): сервер отдаёт её, только когда попытка назначена. need_card - банк не берёт саму карту.
+const nextTryText = (x) => x.next_try_on ? "Попробуем списать ещё раз " + dayWords(x.next_try_on) + "."
+  : x.need_card ? "Банк не принимает эту карту, сами списывать больше не будем. Оплати другой." : "";
+const payFailEndText = (p) => "Доступ закроется " + dayWords(p.access_end_on);
+async function sendPayFail(ref) {
+  try {
+    const token = await getToken();
+    if (!token) return;
+    await fetch(routeUrl(MEMBER_EVENT_URL), { method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token }, body: JSON.stringify({ ev: "pay_fail", ref }) });
+  } catch (e) {}
+}
+// Играет звук или видео. Плеер в iframe состояние не отдаёт: фокус внутри него значит, что она его трогала.
+function mediaBusy() {
+  if (Array.from(document.querySelectorAll("audio, video")).some((m) => !m.paused && !m.ended)) return true;
+  const a = document.activeElement;
+  return !!a && a.tagName === "IFRAME" && a.offsetParent !== null;
+}
+function payFailBlocked() {
+  if (document.hidden || mediaBusy() || payBackOpen() || document.querySelector(".sheet:not([hidden])")) return true;
+  if ([els.viewCheckout, els.viewLavaReturn, els.viewLavaCurrency, els.viewPassword].some((v) => v && !v.hidden)) return true;
+  // Только что уходила платить: ответ кассы может ещё ехать, говорить «не прошла» рано.
+  return Date.now() - payTriedAt < PAY_WAIT_MS;
+}
+function maybePayFail() {
+  const p = homeData && homeData.pay_fail;
+  if (!p || payFailOpen()) return;
+  const mark = p.today + ":" + p.access_end_on;
+  let seen = payFailShown;
+  try { seen = localStorage.getItem(PAY_FAIL_KEY) || seen; } catch (e) {}
+  if (seen === mark || payFailBlocked()) return;
+  payFailShown = mark;
+  try { localStorage.setItem(PAY_FAIL_KEY, mark); } catch (e) {}
+  openPayFail(p);
+}
+function openPayFail(p) {
+  let el = document.getElementById("pay-fail");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pay-fail"; el.className = "pf"; el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener("keydown", (e) => {   // фокус не уходит под окно
+      if (e.key !== "Tab") return;
+      const b = el.querySelectorAll("button"), first = b[0], last = b[b.length - 1], a = document.activeElement;
+      if (e.shiftKey ? a !== last : a === last) { e.preventDefault(); (e.shiftKey ? (a === first ? last : first) : first).focus(); }
+    });
+  }
+  const cur = (n) => escapeHtml(priceText({ amount: n, currency: p.currency })).replace(/ /g, "\u00A0");
+  const later = p.last_day ? "Не сейчас" : "Напомнить завтра";
+  el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pf-title" aria-describedby="pf-text" tabindex="-1">' + PAY_FAIL_IC +
+    '<h2 id="pf-title">Оплата не прошла</h2>' +
+    '<p class="pf-when">' + escapeHtml(payFailEndText(p)) + '</p>' +
+    '<p class="pf-text" id="pf-text">Так бывает, если на карте не хватило денег или банк не пропустил платёж. ' + (p.need_card ? "" : "Попробуй ещё раз, можно другой картой.") + '</p>' +
+    (nextTryText(p) ? '<p class="pf-next">' + escapeHtml(nextTryText(p)) + '</p>' : "") +
+    (p.new_amount ? '<p class="pf-price">Твоя цена остаётся <b>' + cur(p.amount) + ' в\u00A0месяц</b>, <span>для новых уже ' + cur(p.new_amount) + '</span></p>' : "") +
+    '<button type="button" class="sub-primary" id="pf-pay">Продлить</button><button type="button" class="sub-ghost" id="pf-later">' + later + '</button></div>';
+  el.querySelector("#pf-pay").addEventListener("click", () => { sendPayFail("pay"); closePayFail(); payFailPay(p); });
+  el.querySelector("#pf-later").addEventListener("click", () => { sendPayFail("later"); closePayFail(); });
+  payFailBack = document.activeElement;
+  el.hidden = false;
+  document.body.classList.add("pf-lock");
+  const box = document.getElementById("home-care"); if (box) box.hidden = true;   // карточка наверху появляется после кнопки
+  el.querySelector(".pf-panel").focus({ preventScroll: true });
+  sendPayFail("seen");
+}
+function closePayFail() {
+  if (!payFailOpen()) return;
+  document.getElementById("pay-fail").hidden = true;
+  document.body.classList.remove("pf-lock");
+  const box = document.getElementById("home-care"), p = homeData && homeData.pay_fail;
+  if (box && p) renderPayFailCard(box, p);
+  try { if (payFailBack && payFailBack !== document.body) payFailBack.focus({ preventScroll: true }); } catch (e) {}
+  payFailBack = null;
+}
+// Касса с её ценой, как с экрана «Подписка».
+function payFailPay(p) {
+  setCoSubGrace(true);
+  goPay("home", p.kept ? { amount: p.amount, currency: p.currency } : null, PAY_FAIL_SRC);
+}
+function renderPayFailCard(box, p) {
+  box.hidden = payFailOpen();
+  box.innerHTML = '<div class="care-card care-fail"><div class="care-head"><div class="care-t"><b>' +
+    escapeHtml(payFailEndText(p)) + '</b><span>' + escapeHtml(p.next_try_on ? "Оплата не прошла, попробуем ещё раз " + dayWords(p.next_try_on) : p.need_card ? "Оплата не прошла, нужна другая карта" : "Оплата не прошла") + '</span></div></div>' +
+    '<button type="button" class="sub-primary care-go">Продлить</button></div>';
+  box.querySelector(".care-go").addEventListener("click", () => payFailPay(p));
+}
+// Приложение вернули из фона: новый день или оплата в другом окне. Перечитываем дом не чаще раза в минуту и только
+// если окно ещё нужно или день сменился. После ухода на оплату проверяем чаще: карточка исчезает, как только деньги дошли.
+let payFailAt = Date.now(), payFailDay = new Date().toDateString();
+async function recheckPayFail() {
+  const day = new Date().toDateString();
+  if (document.hidden || !homeData || (!homeData.pay_fail && day === payFailDay) || Date.now() - payFailAt < 60000) return;
+  payFailAt = Date.now(); payFailDay = day;
+  await refreshHomeQuiet();
+  maybePayFail();
+}
+document.addEventListener("visibilitychange", recheckPayFail);
+window.addEventListener("pageshow", (e) => { if (e.persisted) recheckPayFail(); });
+function watchPaid() {
+  if (!homeData || !homeData.pay_fail || Date.now() - payTriedAt > PAY_WAIT_MS) return;
+  [4000, 12000, 30000].forEach((ms) => setTimeout(() => { if (homeData && homeData.pay_fail) refreshHomeQuiet(); }, ms));
 }
 
 // Тумблер темы УДАЛЁН (редизайн, шаг A): схема теперь одна - тёмная. Атрибут data-theme="dark"
@@ -4713,6 +5027,7 @@ function onPriceChanged(data) {
   // Прежняя цена (17.12.2026): остаёмся на шаге почты, над «Перейти к оплате» встаёт «Твоя цена сохраняется: 11 € /мес»
   // (coStepFill), следующее нажатие создаёт заказ. Цена выросла - назад к кнопкам, где новая сумма.
   if (!data.kept) coStepBack();
+  if (data.kept && coLocked()) showFormError("Твоя цена сохраняется: " + scPrice(data.price) + " в месяц. Нажми кнопку оплаты ещё раз.");
   if (!data.kept) showFormError("Цена обновилась: " + scPrice(data.price) + " в месяц. Нажми «Оплатить» ещё раз.");
   track("pay_error", data.kept ? "price_kept" : "price_changed");
   return true;
@@ -6461,13 +6776,18 @@ async function buyWithDeadSession() {
   scGoCheckout(buyFromTag(), buyOutside());
 }
 
+// opts.after(где): вернулась с оплаты вошедшей (28.12.2026). "home" - дом нарисован, иначе причина отказа в доступе;
+// что показать дальше, решает payBack*.
 async function routeHomeOrCheckout(opts) {
+  const after = opts && typeof opts.after === "function" ? opts.after : null;
   const paidFallback = opts && typeof opts.paidFallback === "function" ? opts.paidFallback : null;
   const again = () => routeHomeOrCheckout(opts);
   // reason от get-home: expired -> экран подписки "ЗАКОНЧИЛАСЬ" без дома (карта, дата,
   // "прогресс сохранён", кнопка оформить). no_account / no_subscription -> чекаут: у них
   // строки подписки нет, экрану подписки показывать нечего. paidFallback по-прежнему первый.
   const noAccess = (reason) => {
+    if (reason === "expired") coMember = true;
+    if (after) return after(reason || "none");
     if (paidFallback) return paidFallback();
     // Вошла, но доступа нет, и пришла по стикеру ?free= (25.11.2026): бесплатный день публичный,
     // открываем его, как гостье. Касса и «ЗАКОНЧИЛАСЬ» - на следующих заходах, как раньше.
@@ -6515,10 +6835,14 @@ async function routeHomeOrCheckout(opts) {
     // заходе снова показывает "Оплата прошла, задайте пароль" залогиненной женщине.
     if (home.access) {
       stripPaidParams(); renderHome(home);
+      if (after) { renewIntent = false; after("home"); return; }
       if (renewIntent && home.status === "grace") { renewIntent = false; checkoutBackTo = "subscription"; setCoSubGrace(true); showCheckout(); return; }
       renewIntent = false;
       const dl = takePendingDeepLink();   // прямая ссылка на раздел (#/day/..., #/relax...), в т.ч. после входа
       if (dl) openDeepLink(dl); else openReturnDay();
+      watchPaid();
+      // Ссылка в мини-апп или на окно отключения: там своё, покажем при следующем открытии.
+      if (!dl || !["off", "relax", "podruzhka"].includes(dl.key)) maybePayFail();
       return;
     }
     noAccess(home.reason);       // сервер ответил и сказал: доступа нет
@@ -8263,6 +8587,9 @@ if ("serviceWorker" in navigator) {
 // почту сессии с почтой заказа: другая - выходим и ведём на пароль заказа X; та же или
 // заказ не прочитался - как раньше (дом, экран пароля запасным путём).
 async function paidWithSession(order) {
+  // Заказ, с которым ушло платить ЭТО устройство: окно после оплаты. Старая ссылка, ручной доступ: как раньше.
+  const t = readPayTry();
+  if (t && t.order === order && !isGrantOrder(order)) { track("paid_return", order, true); payBackCheck(order); return; }
   let mine = "";
   try { const { data } = await sb.auth.getSession(); mine = normalizeEmail((data && data.session && data.session.user && data.session.user.email) || ""); } catch (e) {}
   const r = await sbFetch(RESOLVE_ORDER_URL, {
@@ -8278,6 +8605,164 @@ async function paidWithSession(order) {
     return;
   }
   routeHomeOrCheckout({ paidFallback: () => enterPaymentReturn(order) });
+}
+
+// ===== ПОСЛЕ ОПЛАТЫ, ЕСЛИ ОНА ВОШЛА (28.12.2026) =====
+// Три исхода: «Подписка продлена», касса «Оплата не прошла», «Оплата ещё обрабатывается». Раньше вошедшая при любом
+// исходе молча попадала на главную. Пароль не просим. Гостья идёт прежним путём (enterPaymentReturn, showPayWait).
+const PAID_SEEN_KEY = "irenabio_paid_seen";   // окно один раз на заказ
+function paidSeen(order) { try { return JSON.parse(localStorage.getItem(PAID_SEEN_KEY) || "[]").includes(order); } catch (e) { return false; } }
+function markPaidSeen(order) {
+  try {
+    const a = JSON.parse(localStorage.getItem(PAID_SEEN_KEY) || "[]");
+    if (order && !a.includes(order)) localStorage.setItem(PAID_SEEN_KEY, JSON.stringify(a.concat(order).slice(-20)));
+  } catch (e) {}
+}
+const PAY_BACK_WAITS = [0, 3000, 4000, 5000, 6000, 8000, 10000, 11000, 13000];   // минута, 9 запросов: сервер пускает 10 в минуту
+const PAY_BACK_OK_IC = '<svg class="pb-ic" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="38" fill="#3FA96B"/>' +
+  '<path d="M23 39.5l10.5 10.5L54 28.5" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const PAY_BACK_LATE_IC = '<svg class="pb-ic" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="38" fill="#6B4A85"/>' +
+  '<path d="M38 21v18l11 7" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function payBackOpen() { const el = document.getElementById("pay-back-win"); return !!el && !el.hidden; }
+function payBackClose() {
+  if (!payBackOpen()) return;
+  document.getElementById("pay-back-win").hidden = true;
+  document.body.classList.remove("pf-lock");
+}
+// kind: wait | ok | late. until - valid_until из базы, без 3 дней отсрочки, день по Варшаве, как у сервера.
+function payBackWin(kind, until) {
+  let el = document.getElementById("pay-back-win");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pay-back-win"; el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); const b = el.querySelector("button"); if (b) b.focus(); } });
+  }
+  closePayFail();
+  const d = new Date(until || NaN);
+  const day = isNaN(d.getTime()) ? "" : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Warsaw" });
+  const v = {
+    wait: ['<div class="wait-dots" aria-hidden="true"><span></span><span></span><span></span></div>', "Проверяем оплату…", "Обычно это занимает до минуты", ""],
+    ok: [PAY_BACK_OK_IC, "Подписка продлена", "Доступ открыт" + (day ? " до <b>" + escapeHtml(day) + "</b>" : "") + ". Спасибо, что ты с\u00A0нами\u00A0💜", "Продолжить"],
+    late: [PAY_BACK_LATE_IC, "Оплата ещё обрабатывается", "Второй раз платить не\u00A0нужно, доступ обновится сам", "Понятно"],
+  }[kind];
+  el.className = "pf pb is-" + kind;
+  el.innerHTML = '<div class="pf-panel" role="dialog" aria-modal="true" aria-labelledby="pb-title" aria-describedby="pb-text" tabindex="-1">' + v[0] +
+    '<h2 id="pb-title">' + v[1] + '</h2><p class="pf-text" id="pb-text">' + v[2] + '</p>' +
+    (v[3] ? '<button type="button" class="sub-primary" id="pb-go">' + v[3] + '</button>' : "") + '</div>';
+  const b = el.querySelector("#pb-go");
+  if (b) b.addEventListener("click", payBackClose);
+  el.hidden = false;
+  document.body.classList.add("pf-lock");
+  el.querySelector(".pf-panel").focus({ preventScroll: true });
+}
+// Опрос до минуты. Отказ верим со второго раза подряд: она могла тут же заплатить другой картой, и ответ об этом ещё едет.
+async function payBackCheck(order) {
+  if (paidSeen(order)) { stripPaidParams(); clearLavaReturn(); routeHomeOrCheckout(); return; }
+  const t = readPayTry() || {};
+  hideEntryViews();   // под окном не должно быть «Вход в приложение»
+  if (siteHeader) siteHeader.hidden = true;
+  if (siteFooter) siteFooter.hidden = true;
+  payBackWin("wait");
+  let no = 0;
+  for (const ms of PAY_BACK_WAITS) {
+    if (ms) await sleep(ms);
+    const got = await checkPaidOnce(order);
+    if (got) { payBackPaid(order, got.email, t.method); return; }
+    no = lastUnpaidDeclined ? no + 1 : 0;
+    if (no > 1) {
+      payBackFail("wfp", "wfp_unpaid", { order, email: t.email || "", wallet: lastUnpaidWallet, blocked: lastUnpaidBlocked }, "");
+      watchOrder(order, t.method);
+      return;
+    }
+  }
+  payBackLate(order, t.method);
+}
+async function payBackPaid(order, email, method) {
+  const mine = normalizeEmail(await sessionEmail());
+  if (mine && mine !== normalizeEmail(email)) {   // в браузере чужой вход: как в paidWithSession
+    payBackClose(); coMember = coCard = false;
+    try { await sb.auth.signOut(); } catch (e) {}
+    enterPaymentReturn(order);
+    return;
+  }
+  trackPaid(method); ymPurchase(order); clearLavaReturn();
+  payBackHome(order, 0);
+}
+function payBackHome(order, n) {
+  const pw = () => { payBackClose(); enterPaymentReturn(order); };   // вход протух: прежний путь гостьи
+  routeHomeOrCheckout({ paidFallback: pw, after: async (where) => {
+    if (where === "home") {
+      for (let i = 0; i < 3 && homeData.status === "grace"; i++) { await sleep(2000); await refreshHomeQuiet(); }
+      payBackDone(order);
+      return;
+    }
+    if (n > 2) { if (where === "no_account") pw(); else payBackLate(order); return; }
+    if (where === "no_account") await payBackAttach(order);   // вход есть, а к оплатившей не привязан
+    await sleep(2000);
+    payBackHome(order, n + 1);
+  } });
+}
+async function payBackAttach(order) {
+  const token = await getToken();
+  if (token) await sbFetch(ATTACH_IDENTITY_URL, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify({ orderReference: order }) });
+}
+function payBackDone(order) {
+  markPaidSeen(order); clearPayTry();
+  payBackWin("ok", homeData && homeData.status !== "grace" ? homeData.valid_until : null);
+}
+// Отказ: сначала дом (он стирает метку попытки, поэтому возвращаем её), потом касса «Оплата не прошла», «Назад» ведёт на дом.
+function payBackFail(method, why, extra, msg) {
+  const prev = readPayTry();
+  const mark = () => {
+    payBackClose(); stripPaidParams();
+    try { if (prev) localStorage.setItem(PAY_TRY_KEY, JSON.stringify(prev)); } catch (e) {}
+    markPayTry(method, why, extra);
+  };
+  const say = () => { if (msg && !coFailState()) showFormError(msg); };
+  routeHomeOrCheckout({ paidFallback: () => { mark(); scGoCheckout(why); say(); }, after: (where) => {
+    mark();
+    if (where === "expired") subStandalone = true;
+    checkoutBackTo = where === "home" ? "home" : where === "expired" ? "subscription" : null;
+    showCheckout(); say();
+  } });
+}
+function payBackLate(order, method) {
+  routeHomeOrCheckout({ paidFallback: () => { payBackClose(); enterPaymentReturn(order); }, after: (where) => {
+    if (where !== "home") openSubscription({ standalone: true });
+    payBackWin("late");
+    watchOrder(order, method);
+  } });
+}
+// Тихо ждём ответа кассы ещё 15 минут: вернулась руками, оплата обрабатывается или после отказа прошла другая карта.
+let watchedOrder = "";
+async function watchOrder(order, method, first) {
+  if (watchedOrder === order) return;
+  watchedOrder = order;
+  const end = Date.now() + PAY_WAIT_MS;
+  let ms = first || 10000;
+  while (Date.now() < end && watchedOrder === order) {
+    await sleep(ms);
+    ms = Math.min(60000, Math.max(6000, ms * 1.5));
+    if (paidSeen(order) || !hasStoredSession()) break;
+    if (document.hidden || coPay || mediaBusy() || document.querySelector(".sheet:not([hidden])")) continue;
+    const got = await checkPaidOnce(order);
+    if (!got || coPay) continue;
+    if (!homeData || !els.viewCheckout.hidden) { payBackPaid(order, got.email, method); break; }
+    if (normalizeEmail(got.email) !== normalizeEmail(await sessionEmail())) break;   // заказ на другую почту
+    await refreshHomeQuiet();
+    if (homeData.status === "grace") continue;
+    trackPaid(method); ymPurchase(order); clearLavaReturn();
+    payBackDone(order);
+    break;
+  }
+  if (watchedOrder === order) watchedOrder = "";
+}
+// Ушла платить с этого устройства и вернулась сама, мимо адреса возврата.
+function watchTry(t) {
+  t = t || readPayTry();
+  if (t && t.order && Date.now() - t.ts < PAY_WAIT_MS && !paidSeen(t.order)) watchOrder(t.order, t.method, 1500);
 }
 
 // ?goal=<id> с лендинга irenabio.com (24.10.2026): витрина гостьи открывается сразу на нужном.
@@ -8368,15 +8853,20 @@ if (window.__irenaResetToken) {
   else enterPaymentReturn(order);
 } else if (lavaBack === "ok" && readLavaReturn()) {
   // Lava говорит "оплачено", но вебхук мог ещё не дойти: экран ожидания опрашивает сам.
-  if (sb && hasStoredSession()) routeHomeOrCheckout({ paidFallback: () => showPayWait() });
+  if (sb && hasStoredSession()) payBackCheck(readLavaReturn().order);
   else showPayWait();
 } else if (tributeBack === "ok" && tributeOrder) {
   // Tribute возвращает с номером заказа. Вебхук приходит за секунды, но экран ожидания
   // опрашивает сам (как у Lava), поэтому опоздание вебхука не превращается в ошибку.
   track("paid_return", tributeOrder, true);
   stashLavaReturn(tributeOrder, (readLavaReturn() || {}).email || "", "tribute");
-  if (sb && hasStoredSession()) routeHomeOrCheckout({ paidFallback: () => showPayWait() });
+  if (sb && hasStoredSession()) payBackCheck(tributeOrder);
   else showPayWait();
+} else if (sb && hasStoredSession() && (tributeBack === "fail" || lavaBack === "fail" || lavaBack === "cancel")) {
+  // Отказ у вошедшей: раньше Lava молча вела на главную, а Tribute на кассу без «Назад» домой.
+  const email = (readPayTry() || {}).email || "";
+  if (tributeBack === "fail") payBackFail("tribute", "tribute_fail", { order: tributeOrder, email }, payRegion() === "rub" ? "" : TRIBUTE_FAIL_MSG);
+  else payBackFail("lava", "lava_fail", { email }, lavaBack === "fail" ? LAVA_FAIL_MSG : LAVA_CANCEL_MSG);
 } else if (tributeBack === "fail") {
   markPayTry("tribute", "tribute_fail", { order: tributeOrder, email: (readPayTry() || {}).email || "" });
   scGoCheckout();
@@ -8428,5 +8918,6 @@ if (window.__irenaResetToken) {
   else if (DEEP_LINK_START) openDeepLinkGuest(DEEP_LINK_START, showShowcase());   // #/relax и др.: как тап гостьи
   else scOpenGoal(scTakeGoal(), showShowcase());
 } else {
+  watchTry();
   routeHomeOrCheckout();                           // дом / чекаут / (stash -> экран ожидания)
 }

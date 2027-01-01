@@ -1540,6 +1540,12 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 @media (prefers-reduced-motion: reduce) { .co-bar { transition: none; } }
 #view-checkout.co-fail .co-fan { display: none; }
 
+/* КОРОТКАЯ КАССА (28.12.2026): вошедшая, у которой уже была подписка. Только цена и кнопки. */
+#view-checkout.co-short .co-fan, #view-checkout.co-short .co-in, #view-checkout.co-short .co-rev, #view-checkout.co-short .co-bar { display: none !important; }
+#view-checkout.co-short:not(.co-fail) { padding-bottom: 0; }
+#view-checkout.co-short #co-short-sub { margin-bottom: 20px; line-height: 1.45; text-wrap: balance; }
+#view-checkout.co-short #checkout-session { font-size: 12px; margin-top: 12px; }
+
 /* Касса 16.12.2026: «Что внутри:», плашка тренировок, список, отзывы под кнопками. */
 /* Заголовок строго в одну строку: 24px, на узких экранах меньше. Экраны «Оплата не прошла» - как были. */
 #view-checkout:not(.co-fail) #co-title { font-size: min(24px, 6.3vw); white-space: nowrap; margin-bottom: 10px; }
@@ -1655,6 +1661,18 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .off-panel .off-last { margin-bottom: 0; }
 .off-panel .sub-ghost { color: #E6DAE0; border-color: rgba(255,255,255,.22); }
 .off-panel button:disabled { opacity: .6; cursor: default; }
+/* Продление уже отключено: галочка сверху, вопрос о причинах отдельно, под чертой (28.12.2026). */
+.off-ok-ic { width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 14px;
+  background: rgba(127,203,155,.26); color: var(--success); }
+.off-ok-ic svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.off-ask { border-top: 1px solid rgba(255,255,255,.12); padding-top: 18px; margin-bottom: 14px; }
+.off-ask b { display: block; font-size: 16.5px; line-height: 1.3; font-weight: 600; color: #F5ECEF; }
+.off-ask span { display: block; font-size: 13px; line-height: 1.4; color: #A99BA3; margin-top: 2px; }
+.off-panel .off-only { margin-top: 18px; }
+.care-note.sub-note { text-wrap: balance; }
+/* Низкий экран: причины не помещаются, «Отправить» держим у нижнего края, иначе её не видно без прокрутки. */
+@media (max-height: 640px) { #off-send { position: sticky; bottom: 0; box-shadow: 0 0 0 14px var(--menu-bg); }
+  .off-help { scroll-margin-bottom: 84px; } }
 .off-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .off-chip { min-height: 40px; padding: 9px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.18); background: none; color: #DDD1D7;
   font-family: inherit; font-size: 14px; line-height: 1.3; text-align: left; cursor: pointer; }
@@ -1665,7 +1683,7 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .off-other:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(228,134,155,.3); outline: 2px solid transparent; }
 .off-other[hidden] { display: none; }
 .off-help { font-size: 14px; line-height: 1.55; color: #DDD1D7; margin: 0 0 14px; }
-.off-kept { font-size: 14px; line-height: 1.5; color: #DDD1D7; border: 1px solid rgba(228,134,155,.35); border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; }
+.off-kept { font-size: 14px; line-height: 1.5; color: #DDD1D7; border: 1px solid rgba(228,134,155,.35); border-radius: 14px; padding: 12px 14px; margin: 0 0 14px; }
 .off-err { font-size: 13.5px; line-height: 1.5; color: var(--accent-deep); margin: 12px 0 0; }
 
 .care-card { background: var(--card); border: 1px solid rgba(228,134,155,.45); border-radius: 22px; padding: 16px; margin-bottom: 16px; }
@@ -1684,6 +1702,41 @@ body.has-mini .co-bar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); p
 .care-card .care-go { margin: 14px 0 0; }
 .care-note { font-size: 12.5px; line-height: 1.5; color: #A99BA3; text-align: center; margin: 10px 0 0; }
 .sub-note { margin-bottom: 18px; }
+
+/* ===== Окно «Оплата не прошла» и его карточка (28.12.2026) ===== */
+.pf { position: fixed; inset: 0; z-index: 1100; display: flex; background: rgba(6,4,7,.8); overflow-y: auto; overscroll-behavior: contain;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px)); }
+.pf[hidden] { display: none; }
+.pf-lock { overflow: hidden; }
+.pf-panel { margin: auto; width: 100%; max-width: 380px; background: #1F1824; border: 1px solid rgba(255,255,255,.08); border-radius: 26px;
+  padding: 28px 22px 22px; text-align: center; outline: none; }
+.pf-ic { display: block; width: 96px; height: 76px; margin: 0 auto 18px; }
+.pf-panel h2 { font-family: inherit; font-size: 23px; line-height: 1.25; font-weight: 700; color: #fff; margin: 0 0 6px; }
+.pf-when { font-size: 16px; line-height: 1.35; font-weight: 600; color: #FF7378; margin: 0 0 14px; }
+.pf-text { font-size: 15px; line-height: 1.5; color: #C9BCC4; margin: 0 0 18px; text-wrap: balance; }
+.pf-next { font-size: 14.5px; line-height: 1.45; color: #C9BCC4; margin: -6px 0 18px; text-wrap: balance; }
+.pf-price { font-size: 14.5px; line-height: 1.45; color: #DDD1E6; background: rgba(142,91,208,.18); border-radius: 14px; padding: 12px 14px; margin: 0 0 18px; }
+.pf-price b { color: #fff; font-weight: 700; }
+.pf-price span { white-space: nowrap; }
+.pf-panel .sub-primary, .care-fail .sub-primary { border-radius: 99px; }
+.pf-panel .sub-primary { margin-bottom: 10px; }
+.pf-panel .sub-ghost { color: #E6DAE0; border-color: rgba(255,255,255,.22); border-radius: 99px; margin-bottom: 0; }
+.care-card.care-fail { background: #2A1C17; border-color: #B5673A; }
+.care-fail .care-t span { color: #CDB9AC; }
+/* После оплаты у вошедшей (28.12.2026): «Проверяем оплату…», «Подписка продлена», «Оплата ещё обрабатывается». */
+.pb-ic { display: block; width: 76px; height: 76px; margin: 4px auto 18px; }
+.pb .wait-dots { margin: 12px 0 20px; }
+.pb .pf-text { margin-bottom: 20px; }
+.pb .pf-text b { color: #fff; font-weight: 700; white-space: nowrap; }
+.pb.is-wait .pf-text { margin-bottom: 6px; }
+.pb .sub-primary { margin-bottom: 0; }
+@media (max-width: 359px) { .pf-when { font-size: 14.5px; } .care-fail .care-t b { font-size: 15.5px; } }
+@media (max-height: 600px) {
+  .pf-panel { padding: 18px 18px 16px; }
+  .pf-ic { width: 72px; height: 57px; margin-bottom: 10px; }
+  .pf-when { margin-bottom: 10px; }
+  .pf-text, .pf-price, .pf-next { margin-bottom: 12px; }
+}
 
 /* ===== Профиль и знакомство новенькой (27.12.2026) ===== */
 .hmenu-ic { width: 17px; height: 17px; flex: 0 0 auto; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
