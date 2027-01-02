@@ -265,6 +265,8 @@ function clearPayTry() { try { localStorage.removeItem(PAY_TRY_KEY); } catch {} 
 // другой картой», после неудачи Tribute - снова Lava «Оплатить в евро». Резервного способа нет (both false).
 // «Назад» в этом состоянии (coFailDismissed) возвращает обычную кассу до перезагрузки страницы.
 let coFailDismissed = false;
+// Экран «Страница оплаты не открылась»: ответа не было (no_page) или касса не создала оплату (pay_error).
+function coNotOpened(f) { return !!f && (!!f.noPage || f.t.why === "pay_error"); }
 function coFailState() {
   const region = payRegion();
   if (coFailDismissed) return null;
@@ -976,8 +978,10 @@ const CANCEL_NOTE = "Отключить автопродление можно в
 function coFillCancelNote() {
   const el = document.getElementById("pay-cancel-note");
   if (!el) return;
-  if (!coFailState()) { el.textContent = CANCEL_NOTE; return; }
+  const f = coFailState();
+  if (!f) { el.textContent = CANCEL_NOTE; return; }
   const price = priceLive().replace(" ", "\u00A0");
+  if (coNotOpened(f)) { el.textContent = price ? price + " в месяц" : ""; return; }   // 02.01.2027: одна строка, только цена
   el.textContent = price ? price + " в месяц \u00B7 отключить можно в любой момент" : "Отключить можно в любой момент";
 }
 // Почта, которую она уже вводила перед неудачной попыткой: ставим в поле шага «Куда прислать доступ?» сразу.
@@ -1173,8 +1177,11 @@ function coShortFill() {
   const who = document.getElementById("checkout-session"), at = short ? document.querySelector("#view-checkout .pay-docs") : document.getElementById("plans");
   if (who && at && at.nextElementSibling !== who) at.after(who);
   const first = document.getElementById(m === "wfp" ? "btn-pay" : "btn-pay-rub");
-  sum.textContent = direct ? coStepNote(m) : "";
+  // «Страница оплаты не открылась» (02.01.2027): под кнопкой одна строка. Про гривны, а без неё - цена (coFillCancelNote).
+  const nop = coNotOpened(coFailState());
+  sum.textContent = direct && (!nop || m === "wfp") ? coStepNote(m) : "";
   sum.hidden = !sum.textContent;
+  view.classList.toggle("co-nopage", nop); view.classList.toggle("co-nopage-sum", nop && !sum.hidden);
   if (!sum.hidden && first.nextElementSibling !== sum) first.after(sum);
   vpn.hidden = !(direct && m === "tribute" && region === "rub");
   const last = ["co-inapp-note", "pay-sbp-note", "pay-cancel-note"].map((id) => document.getElementById(id)).find((e) => e && !e.hidden);
@@ -1764,7 +1771,7 @@ const EU_TRIBUTE_LABEL = "Оплатить картой через другой 
 let coSubGrace = false;
 function coTitleText(fail) {
   const f = fail && coFailState();
-  return f && (f.noPage || f.t.why === "pay_error") ? "Страница оплаты не открылась" : fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
+  return coNotOpened(f) ? "Страница оплаты не открылась" : fail ? "Оплата не прошла" : coSubGrace || coShort() ? "Продли подписку" : "Открой доступ к приложению";
 }
 function setCoSubGrace(on) {
   coSubGrace = !!on;
@@ -1792,8 +1799,8 @@ function applyCountryPay() {
     view.classList.toggle("co-fail-rub", rubFail);
   }
   const sub = document.getElementById("co-fail-sub");
+  if (sub) sub.hidden = !!(fail && fail.noPage);   // «Попробовать ещё раз» уже написано на кнопке (02.01.2027)
   if (sub) sub.textContent = rubFail ? "Попробуй ещё раз картой"
-    : fail && fail.noPage ? "Попробуй ещё раз"
     : euRetry ? "Попробуй ещё раз или другим способом" : "Попробуй другим способом";
   if (fail && !wasFail) showFormError("");   // заголовок уже говорит «не прошла»
   const tributeFirst = rubFirst || !!(fail && fail.next === "tribute");
