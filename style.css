@@ -309,6 +309,12 @@ a:hover { text-decoration: underline; }
 #view-checkout .co-inapp .co-inapp-open a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 #view-checkout.co-fail h1 { margin-bottom: 6px; }
 #view-checkout.co-fail #pay-cancel-note { font-size: 12.5px; }
+/* «Страница оплаты не открылась» (02.01.2027): под кнопкой одна строка (гривны или цена), ровные отступы. */
+#view-checkout.co-nopage #co-title { line-height: 1.25; text-wrap: balance; }
+#view-checkout.co-nopage #co-fail-sub { margin-bottom: 0; }
+#view-checkout.co-nopage.co-nopage-sum #pay-cancel-note, #view-checkout.co-nopage #pay-cancel-note:empty { display: none; }
+#view-checkout.co-nopage .pay-cancel-note { font-size: 13px; margin-top: 10px; }
+#view-checkout.co-nopage .pay-rub-link { margin-top: 16px; }
 /* Мелкие центрированные подписи кассы (26.11.2026): ровные переносы, без хвоста в одно-два слова.
    Старые браузеры свойство игнорируют. Строка про СБП (только "rub") стоит отдельно от строки
    про автопродление, отступ 16 px. */
